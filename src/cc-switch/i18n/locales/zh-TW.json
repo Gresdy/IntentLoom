@@ -2870,6 +2870,13 @@
     "suggestedDefaultsHint": "使用此預設推薦的預設模型設定"
   },
   "subscription": {
+    "pace": {
+      "rapid": "極快",
+      "ahead": "偏快",
+      "below": "寬裕",
+      "normal": "正常",
+      "elapsed": "週期已過 {{percent}}%"
+    },
     "title": "訂閱額度",
     "fiveHour": "5 小時",
     "sevenDay": "7 天",

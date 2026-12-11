@@ -304,7 +304,14 @@ export function CodexFormFields({
   const handleUpdateCatalogRow = useCallback(
     (index: number, patch: Partial<CodexCatalogModel>) => {
       setCatalogRows((current) =>
-        current.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+        current.map((row, i) => {
+          if (i !== index) return row;
+          const updated = { ...row, ...patch };
+          if (updated.model.trim() !== row.model.trim()) {
+            delete updated.inputModalities;
+          }
+          return updated;
+        }),
       );
     },
     [],

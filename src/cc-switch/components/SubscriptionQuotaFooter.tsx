@@ -243,7 +243,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
           {tiers
             .filter((tier) => !HIDDEN_INLINE_TIERS.has(tier.name))
             .map((tier) => (
-              <TierBadge key={tier.name} tier={tier} t={t} />
+              <TierBadge key={tier.name} tier={tier} t={t} queriedAt={quota.queriedAt} />
             ))}
         </div>
       </div>
@@ -277,7 +277,7 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
 
       <div className="flex flex-col gap-2">
         {tiers.map((tier) => (
-          <TierBar key={tier.name} tier={tier} t={t} />
+          <TierBar key={tier.name} tier={tier} t={t} queriedAt={quota.queriedAt} />
         ))}
       </div>
 
@@ -302,11 +302,39 @@ export const SubscriptionQuotaView: React.FC<SubscriptionQuotaViewProps> = ({
   );
 };
 
+const QUOTA_WINDOW_HOURS: Record<string, number> = {
+  five_hour: 5,
+  seven_day: 168,
+  seven_day_opus: 168,
+  seven_day_sonnet: 168,
+  weekly_limit: 168,
+};
+
+export function quotaPace(tier: QuotaTier, queriedAt?: number | null) {
+  const reset = tier.resetsAt ? Date.parse(tier.resetsAt) : NaN;
+  const hours = QUOTA_WINDOW_HOURS[tier.name];
+  if (!queriedAt || !hours || !Number.isFinite(reset) || !Number.isFinite(tier.utilization)) return null;
+  const elapsed = 100 * (1 - (reset - queriedAt) / (hours * 3_600_000));
+  if (elapsed < 0 || elapsed >= 100) return null;
+  const difference = Math.round(tier.utilization - elapsed);
+  const level: keyof typeof PACE_COLORS = difference >= 20 ? "rapid" : difference >= 3 ? "ahead" : difference < -2 ? "below" : "normal";
+  return { elapsed, level };
+}
+
+const PACE_COLORS = {
+  rapid: "text-red-600 dark:text-red-400",
+  ahead: "text-orange-700 dark:text-orange-400",
+  below: "text-green-700 dark:text-green-400",
+  normal: "text-green-700 dark:text-green-400",
+};
+
 /** inline 模式下的单个 tier 显示 */
 export const TierBadge: React.FC<{
   tier: QuotaTier;
+  queriedAt?: number | null;
   t: (key: string, options?: Record<string, unknown>) => string;
-}> = ({ tier, t }) => {
+}> = ({ tier, t, queriedAt }) => {
+  const pace = quotaPace(tier, queriedAt);
   const label = TIER_I18N_KEYS[tier.name]
     ? t(TIER_I18N_KEYS[tier.name])
     : tier.name;
@@ -322,6 +350,7 @@ export const TierBadge: React.FC<{
       >
         {t("subscription.utilization", { value: Math.round(tier.utilization) })}
       </span>
+      {pace && <span className={PACE_COLORS[pace.level]}>{t(`subscription.pace.${pace.level}`)}</span>}
       {hasUsd && (
         <span className="text-muted-foreground/60">
           (${tier.usedValueUsd!.toFixed(2)}/${tier.maxValueUsd!.toFixed(2)})
@@ -340,8 +369,10 @@ export const TierBadge: React.FC<{
 /** 展开模式下的单个 tier 进度条 */
 const TierBar: React.FC<{
   tier: QuotaTier;
+  queriedAt?: number | null;
   t: (key: string, options?: Record<string, unknown>) => string;
-}> = ({ tier, t }) => {
+}> = ({ tier, t, queriedAt }) => {
+  const pace = quotaPace(tier, queriedAt);
   const label = TIER_I18N_KEYS[tier.name]
     ? t(TIER_I18N_KEYS[tier.name])
     : tier.name;
@@ -357,7 +388,7 @@ const TierBar: React.FC<{
       </span>
 
       {/* 进度条 */}
-      <div className="flex-1 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
+      <div className="relative min-w-8 flex-1 h-2 bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
         <div
           className={`h-full rounded-full transition-all ${
             tier.utilization >= 90
@@ -366,12 +397,19 @@ const TierBar: React.FC<{
                 ? "bg-orange-500"
                 : "bg-green-500"
           }`}
-          style={{ width: `${Math.min(tier.utilization, 100)}%` }}
+          style={{ width: `${Math.max(0, Math.min(tier.utilization, 100))}%` }}
         />
+        {pace && <span
+          className="absolute inset-y-0 w-0.5 bg-slate-900 dark:bg-white"
+          style={{ left: `clamp(0px, ${pace.elapsed}%, calc(100% - 2px))` }}
+          title={t("subscription.pace.elapsed", { percent: Math.round(pace.elapsed) })}
+          role="img"
+          aria-label={t("subscription.pace.elapsed", { percent: Math.round(pace.elapsed) })}
+        />}
       </div>
 
       <div
-        className="flex items-center gap-2 flex-shrink-0"
+        className="flex flex-wrap items-center gap-x-2 flex-shrink-0"
         style={{ width: "30%" }}
       >
         <span
@@ -379,6 +417,7 @@ const TierBar: React.FC<{
         >
           {Math.round(tier.utilization)}%
         </span>
+        {pace && <span className={PACE_COLORS[pace.level]}>{t(`subscription.pace.${pace.level}`)}</span>}
         {resetText && (
           <span
             className="text-[10px] text-muted-foreground/70 truncate"

@@ -1,276 +1,186 @@
-import { useState, useEffect } from "react";
-import { useProjectStore } from "../../stores/useProjectStore";
-import { open } from "@tauri-apps/plugin-dialog";
-import { invoke } from "../../lib/tauri";
-import { ChevronDown, ChevronLeft, ChevronRight, FileText, FolderOpen, Plus, SkipForward } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ChevronRight, ChevronsUp, FileText, FolderOpen, GitBranch, MessageSquarePlus, Plus, RefreshCw, X } from "lucide-react";
+import { invoke } from "@/lib/tauri";
+import { useProjectStore } from "@/stores/useProjectStore";
+import "./projectsPanel.css";
 
-type FileNode = {
-  name: string;
-  path: string;
-  file_type: "file" | "directory";
-};
+type FileNode = { name: string; path: string; file_type: "file" | "directory" };
+type ProjectChange = { path: string; index: string; worktree: string };
+type Preview = { name: string; content: string; error?: boolean };
+type LoadState<T> = { value?: T; error?: string };
 
-interface TreeNodeProps {
-  node: FileNode;
-  depth: number;
-  onFileSelect: (path: string) => void;
-  selectedFile: string;
+function readProjectData<T>(command: string, dirPath: string, set: (next: LoadState<T>) => void) {
+  let active = true;
+  set({});
+  void invoke<T>(command, { dirPath }).then(
+    (value) => { if (active) set({ value }); },
+    (error) => { if (active) set({ error: String(error) }); },
+  );
+  return () => { active = false; };
 }
 
-const TreeNode: React.FC<TreeNodeProps> = ({ node, depth, onFileSelect, selectedFile }) => {
+function DirectoryItems({ data, selected, onSelect }: {
+  data: LoadState<FileNode[]>;
+  selected: string;
+  onSelect: (node: FileNode) => void;
+}) {
+  if (data.error) return <p role="alert" className="project-note">{data.error}</p>;
+  if (!data.value) return <p role="status" className="project-note">正在读取目录…</p>;
+  if (!data.value.length) return <p className="project-note">目录为空</p>;
+  return <ul className="project-tree">{data.value.map((node) => (
+    <li key={node.path}><TreeItem node={node} selected={selected} onSelect={onSelect} /></li>
+  ))}</ul>;
+}
+
+function TreeItem({ node, selected, onSelect }: {
+  node: FileNode;
+  selected: string;
+  onSelect: (node: FileNode) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const [children, setChildren] = useState<FileNode[]>([]);
-  const [loading, setLoading] = useState(false);
-
-  const loadChildren = async () => {
-    if (node.file_type === "directory") {
-      setLoading(true);
-      try {
-        const kids = await invoke("read_dir", { dirPath: node.path });
-        setChildren(kids as FileNode[]);
-      } catch (err) {
-        console.error("Failed to load directory:", err);
-      } finally {
-        setLoading(false);
-      }
-    }
-  };
-
-  const handleClick = () => {
-    if (node.file_type === "directory") {
-      setExpanded(!expanded);
-      if (!expanded) loadChildren();
-    } else {
-      onFileSelect(node.path);
-    }
-  };
-
-  const isSelected = selectedFile === node.path;
-
-  return (
-    <div>
-      <div
-        className={`flex items-center gap-1 py-1 px-2 cursor-pointer hover:ilo-bg-soft rounded ${
-          isSelected ? "bg-indigo-100" : ""
-        }`}
-        style={{ paddingLeft: `${depth * 16 + 8}px` }}
-        onClick={handleClick}
-      >
-        <span className="ilo-fg-dim w-4">
-          {node.file_type === "directory" ? (expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : null}
-        </span>
-        <span className={`text-sm ${node.file_type === "directory" ? "font-medium" : "ilo-fg-faint"}`}>
-          {node.name}
-        </span>
-        {loading && <span className="ml-2 text-xs ilo-fg-dim">加载中...</span>}
-      </div>
-      {expanded && children.map((child) => (
-        <TreeNode key={child.path} node={child} depth={depth + 1} onFileSelect={onFileSelect} selectedFile={selectedFile} />
-      ))}
-    </div>
-  );
-};
-
-export const ProjectsPanel: React.FC = () => {
-  const { projects, addProject, loadProjects } = useProjectStore();
-
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
-  const [fileTree, setFileTree] = useState<FileNode[]>([]);
-  const [selectedFile, setSelectedFile] = useState<string>("");
-  const [fileContent, setFileContent] = useState<string>("");
-  const [fileName, setFileName] = useState<string>("");
-  const [loading, setLoading] = useState(false);
-  const [contentLoading, setContentLoading] = useState(false);
-  const [projectsLoading, setProjectsLoading] = useState(true);
-  const [showPreview, setShowPreview] = useState(true);
-
-  const selectedProject = projects.find((p) => p.id === selectedProjectId);
-
+  const [children, setChildren] = useState<LoadState<FileNode[]>>({});
   useEffect(() => {
-    const fetchProjects = async () => {
-      setProjectsLoading(true);
-      await loadProjects();
-      setProjectsLoading(false);
-    };
-    
-    fetchProjects();
-  }, []);
+    if (expanded) return readProjectData("read_dir", node.path, setChildren);
+  }, [expanded, node.path]);
 
+  const directory = node.file_type === "directory";
+  return <>
+    <button
+      type="button"
+      className="project-row"
+      aria-expanded={directory ? expanded : undefined}
+      aria-pressed={directory ? undefined : selected === node.path}
+      title={node.name}
+      onClick={() => directory ? setExpanded(!expanded) : onSelect(node)}
+    >
+      {directory ? <ChevronRight size={14} className={expanded ? "project-chevron-open" : ""} /> : <FileText size={14} />}
+      <span>{node.name}</span>
+    </button>
+    {expanded && <DirectoryItems data={children} selected={selected} onSelect={onSelect} />}
+  </>;
+}
+
+function FilePreview({ file }: { file: FileNode }) {
+  const [preview, setPreview] = useState<Preview | null>(null);
   useEffect(() => {
-    if (projects.length > 0 && !selectedProjectId) {
-      setSelectedProjectId(projects[0].id);
-    }
-  }, [projects]);
+    let active = true;
+    void invoke<string>("read_file", { filePath: file.path }).then(
+      (content) => { if (active) setPreview({ name: file.name, content }); },
+      (error) => { if (active) setPreview({ name: file.name, content: String(error), error: true }); },
+    );
+    return () => { active = false; };
+  }, [file]);
 
+  if (!preview) return <p role="status" className="project-note">正在读取文件…</p>;
+  if (preview.error) return <p role="alert" className="project-note">{preview.content}</p>;
+  return <pre className="project-file-content">{preview.content || "空文件"}</pre>;
+}
+
+function Explorer({ path }: { path: string }) {
+  const [tab, setTab] = useState<"files" | "changes">("files");
+  const [files, setFiles] = useState<LoadState<FileNode[]>>({});
+  const [changes, setChanges] = useState<LoadState<ProjectChange[] | null>>({});
+  const [fileRevision, setFileRevision] = useState(0);
+  const [changeRevision, setChangeRevision] = useState(0);
+  const [treeRevision, setTreeRevision] = useState(0);
+  const [selected, setSelected] = useState<FileNode | null>(null);
+
+  useEffect(() => readProjectData("read_dir", path, setFiles), [path, fileRevision]);
   useEffect(() => {
-    if (selectedProjectId) {
-      loadProjectFiles(selectedProjectId);
-    }
-  }, [selectedProjectId]);
+    if (tab === "changes") return readProjectData("project_git_changes", path, setChanges);
+  }, [tab, path, changeRevision]);
 
-  const loadProjectFiles = async (projectId: string) => {
-    const project = projects.find((p) => p.id === projectId);
-    if (project) {
-      setLoading(true);
-      try {
-        const files = await invoke("read_dir", { dirPath: project.path });
-        setFileTree(files as FileNode[]);
-      } catch (err) {
-        console.error("Failed to load project files:", err);
-        setFileTree([]);
-      } finally {
-        setLoading(false);
-      }
-    }
-  };
+  const error = tab === "files" ? files.error : changes.error;
+  const busy = tab === "files" ? !files.value && !error : changes.value === undefined && !error;
 
-  const handleAddProject = async () => {
-    try {
-      setLoading(true);
-      const selected = await open({
-        directory: true,
-        multiple: false,
-        title: "选择项目文件夹",
-      });
-
-      if (selected && typeof selected === "string") {
-        const parts = selected.split(/[\\/]/).filter(Boolean);
-        const name = parts[parts.length - 1] || "未命名项目";
-        await addProject(selected, name, []);
-        setSelectedProjectId(name);
-      }
-    } catch (err) {
-      console.error("Failed to add project:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleFileSelect = async (path: string) => {
-    setSelectedFile(path);
-    setContentLoading(true);
-    try {
-      const content = await invoke<string>("read_file", { filePath: path });
-      setFileContent(content || "");
-      const parts = path.split(/[\\/]/);
-      setFileName(parts[parts.length - 1] || path);
-    } catch (err) {
-      console.error("Failed to read file:", err);
-      setFileContent(`错误: 无法读取文件`);
-    } finally {
-      setContentLoading(false);
-    }
-  };
-
-  const handlePreviewToggle = () => {
-    setShowPreview(!showPreview);
-  };
-
-  return (
-    <div className="h-full flex ilo-bg-elev">
-      {/* Left: Project Tree */}
-      <div className="flex flex-col" style={{ width: showPreview ? "40%" : "100%" }}>
-        {/* Header with Dropdown */}
-        <div className="p-4 border-b ilo-border-soft">
-          <div className="flex items-center gap-3">
-            <select
-              value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-              disabled={projectsLoading}
-              className="flex-1 px-3 py-2 border ilo-border-soft rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              <option value="">{projectsLoading ? "加载项目中..." : "选择项目..."}</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={handleAddProject}
-              disabled={loading || projectsLoading}
-              className="flex items-center gap-1 px-3 py-2 text-sm bg-indigo-600 ilo-fg-onaccent rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors"
-            >
-              <Plus size={16} />
-              添加
-            </button>
-            {selectedFile && (
-              <button
-                onClick={handlePreviewToggle}
-                className="p-2 ilo-fg-dim hover:ilo-bg-soft rounded-lg"
-                title={showPreview ? "隐藏预览" : "显示预览"}
-              >
-                {showPreview ? <SkipForward size={20} /> : <ChevronLeft size={20} />}
-              </button>
-            )}
-          </div>
-          {selectedProject && (
-            <p className="text-xs ilo-fg-dim mt-2 truncate">{selectedProject.path}</p>
-          )}
+  return <div className="project-explorer">
+    <section className="project-browser" aria-label="项目资源">
+      <div className="project-toolbar">
+        <div className="project-tabs" role="group" aria-label="资源视图">
+          <button type="button" aria-pressed={tab === "files"} onClick={() => setTab("files")}><FolderOpen size={15} /> 文件</button>
+          <button type="button" aria-pressed={tab === "changes"} onClick={() => setTab("changes")}><GitBranch size={15} /> 变更</button>
         </div>
-
-        {/* File Tree */}
-        <div className="flex-1 overflow-y-auto">
-          {!selectedProjectId ? (
-            <div className="flex flex-col items-center justify-center h-full ilo-fg-dim">
-              <FolderOpen size={48} />
-              <p className="mt-3 text-sm">请选择一个项目</p>
-            </div>
-          ) : loading ? (
-            <div className="flex items-center justify-center h-full ilo-fg-dim">
-              <p className="text-sm">加载中...</p>
-            </div>
-          ) : fileTree.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full ilo-fg-dim">
-              <FolderOpen size={48} />
-              <p className="mt-3 text-sm">项目目录为空</p>
-            </div>
-          ) : (
-            <div className="p-2">
-              {fileTree.map((node) => (
-                <TreeNode key={node.path} node={node} depth={0} onFileSelect={handleFileSelect} selectedFile={selectedFile} />
-              ))}
-            </div>
-          )}
+        <div className="project-tools">
+          <button type="button" aria-label="刷新当前视图" title="刷新当前视图" disabled={busy} onClick={() => {
+            if (tab === "files") setFileRevision((revision) => revision + 1);
+            else setChangeRevision((revision) => revision + 1);
+          }}><RefreshCw size={16} /></button>
+          {tab === "files" && <button type="button" aria-label="全部折叠" title="全部折叠" onClick={() => setTreeRevision((revision) => revision + 1)}><ChevronsUp size={16} /></button>}
         </div>
       </div>
-
-      {/* Right: File Preview */}
-      {showPreview && selectedFile && (
-        <div className="flex-1 border-l ilo-border-soft flex flex-col ilo-bg-soft">
-          {/* File Header */}
-          <div className="p-3 border-b ilo-border-soft ilo-bg-elev flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <FileText size={18} className="ilo-fg-dim" />
-              <span className="font-medium ilo-fg-faint">{fileName}</span>
-            </div>
-            <button
-              onClick={() => {
-                setShowPreview(false);
-                setSelectedFile("");
-              }}
-              className="p-1 ilo-fg-dim hover:ilo-fg-faint hover:ilo-bg-soft rounded"
-            >
-              ✕
-            </button>
-          </div>
-
-          {/* File Content */}
-          <div className="flex-1 overflow-auto p-4">
-            {contentLoading ? (
-              <div className="flex items-center justify-center h-full ilo-fg-dim">
-                <p className="text-sm">加载文件中...</p>
-              </div>
-            ) : (
-              <pre className="text-sm ilo-fg-faint whitespace-pre-wrap font-mono">
-                {fileContent}
-              </pre>
-            )}
-          </div>
+      <div className="project-list">
+        {tab === "files" ? <DirectoryItems key={treeRevision} data={files} selected={selected?.path ?? ""} onSelect={setSelected} /> :
+          busy ? <p role="status" className="project-note">正在读取 Git 变更…</p> :
+          error ? <p role="alert" className="project-note">{error}</p> :
+          changes.value === null ? <p className="project-note">该目录没有 Git 工作树</p> :
+          changes.value?.length ? <>
+            <p className="project-note">{changes.value.length} 个文件 · 左列为暂存区，右列为工作树</p>
+            <ul className="project-tree">{changes.value.map((change) => (
+              <li key={change.path} className="project-change" title={change.path}>
+                <code>{change.index || "·"} {change.worktree || "·"}</code>
+                <span>{change.path}</span>
+              </li>
+            ))}</ul>
+          </> : <p className="project-note">工作树干净</p>}
+      </div>
+    </section>
+    <section className="project-preview" aria-label="文件预览">
+      {selected ? <>
+        <div className="project-toolbar">
+          <div className="project-file-title"><FileText size={16} /><span title={selected.path}>{selected.name}</span></div>
+          <div className="project-tools"><button type="button" aria-label="关闭预览" title="关闭预览" onClick={() => setSelected(null)}><X size={16} /></button></div>
         </div>
-      )}
-    </div>
-  );
-};
+        <div className="project-list"><FilePreview key={JSON.stringify([selected.path, fileRevision])} file={selected} /></div>
+      </> : <div className="project-placeholder"><FileText size={24} /><span>选择文件查看内容</span></div>}
+    </section>
+  </div>;
+}
 
-export default ProjectsPanel;
+export function ProjectsPanel({ canStartChat, onStartChat }: {
+  canStartChat: boolean;
+  onStartChat: (path: string) => void;
+}) {
+  const { projects, selectedProjectId, addProject, selectProject } = useProjectStore();
+  const project = projects.find(({ id }) => id === selectedProjectId) ?? projects[0];
+  const [revision, setRevision] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [error, setError] = useState("");
+
+  async function pickProject() {
+    setPicking(true);
+    setError("");
+    try {
+      const path = await invoke<string | null>("pick_project_directory", { defaultPath: project?.path ?? null });
+      if (!path) return;
+      const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+      const added = addProject(path, name, []);
+      if (added) selectProject(added.id);
+      setRevision((value) => value + 1);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  return <div className="project-desk">
+    <header className="project-header">
+      <div className="project-heading">
+        <FolderOpen size={22} aria-hidden="true" />
+        <div>
+          <h2>{project?.name ?? "打开项目目录"}</h2>
+          <p title={project?.path}>{project?.path ?? "浏览文件、查看 Git 变更，或在该目录中开始对话。"}</p>
+        </div>
+      </div>
+      <div className="project-actions">
+        {projects.length > 1 && <select aria-label="切换项目" value={project?.id} onChange={(event) => selectProject(event.target.value)}>
+          {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>}
+        <button type="button" disabled={picking} onClick={() => void pickProject()}><Plus size={16} />{picking ? "正在选择…" : "添加目录"}</button>
+        {project && <button type="button" className="project-primary" disabled={!canStartChat} onClick={() => onStartChat(project.path)}><MessageSquarePlus size={16} /> 在项目中聊天</button>}
+      </div>
+    </header>
+    {error && <p role="alert" className="project-note">无法添加目录。{error}</p>}
+    {project && <Explorer key={JSON.stringify([project.path, revision])} path={project.path} />}
+  </div>;
+}

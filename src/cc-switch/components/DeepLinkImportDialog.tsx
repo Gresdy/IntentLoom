@@ -454,6 +454,12 @@ export function DeepLinkImportDialog() {
                           </div>
                         </div>
                       )}
+                      {request.fableModel && (
+                        <div className="grid grid-cols-3 items-center gap-4">
+                          <div className="font-medium text-sm text-muted-foreground">Fable</div>
+                          <div className="col-span-2 text-sm font-mono">{request.fableModel}</div>
+                        </div>
+                      )}
                       {request.model && (
                         <div className="grid grid-cols-3 items-center gap-4">
                           <div className="font-medium text-sm text-muted-foreground">

@@ -2898,6 +2898,13 @@
     "suggestedDefaultsHint": "使用此预设推荐的默认模型配置"
   },
   "subscription": {
+    "pace": {
+      "rapid": "极快",
+      "ahead": "偏快",
+      "below": "宽裕",
+      "normal": "正常",
+      "elapsed": "周期已过 {{percent}}%"
+    },
     "title": "订阅额度",
     "fiveHour": "5小时",
     "sevenDay": "7天",

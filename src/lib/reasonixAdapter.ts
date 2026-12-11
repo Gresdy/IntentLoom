@@ -1193,6 +1193,11 @@ export function useReasonixController() {
     [conversations, updateConversation],
   );
 
+  const selectWorkspace = useCallback((path: string) => {
+    setCwd(path);
+    writePersistedCwd(path);
+  }, []);
+
   const pickWorkspace = useCallback(async (): Promise<string | null> => {
     // The registered cc-switch directory command pops the native
     // folder picker via tauri-plugin-dialog and returns
@@ -1207,8 +1212,7 @@ export function useReasonixController() {
         defaultPath: cwd ?? null,
       });
       if (typeof picked === "string" && picked.length > 0) {
-        setCwd(picked);
-        writePersistedCwd(picked);
+        selectWorkspace(picked);
         return picked;
       }
       return null;
@@ -1220,7 +1224,7 @@ export function useReasonixController() {
       console.error("pickWorkspace failed:", err);
       return null;
     }
-  }, []);
+  }, [cwd, selectWorkspace]);
 
   const setModelFn = useCallback(
     (id: string): boolean => {
@@ -1293,6 +1297,7 @@ export function useReasonixController() {
     renameSession: renameSessionFn,
     refreshMeta,
     pickWorkspace,
+    selectWorkspace,
     rewind,
     setModel: setModelFn,
   };

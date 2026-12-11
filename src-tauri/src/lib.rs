@@ -369,6 +369,8 @@ pub fn run() {
             commands::prompts::enable_prompt,
             commands::prompts::disable_all_prompts,
             // filesystem
+            commands::fs::pick_project_directory,
+            commands::fs::project_git_changes,
             commands::fs::read_dir,
             commands::fs::read_file,
             commands::fs::open_directory,

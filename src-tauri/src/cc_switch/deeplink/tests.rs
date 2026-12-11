@@ -81,6 +81,16 @@ fn test_parse_valid_claude_deeplink() {
 }
 
 #[test]
+fn test_parse_claude_fable_model() {
+    let request = parse_deeplink_url(concat!(
+        "ccswitch://v1/import?resource=provider&app=claude&name=Test",
+        "&endpoint=https%3A%2F%2Fexample.com&apiKey=test&fableModel=custom-fable"
+    ))
+    .unwrap();
+    assert_eq!(request.fable_model.as_deref(), Some("custom-fable"));
+}
+
+#[test]
 fn test_parse_deeplink_with_notes() {
     let url = "ccswitch://v1/import?resource=provider&app=codex&name=Codex&homepage=https%3A%2F%2Fcodex.com&endpoint=https%3A%2F%2Fapi.codex.com&apiKey=key123&notes=Test%20notes";
 
@@ -181,6 +191,7 @@ fn test_build_gemini_provider_with_model() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,
@@ -234,6 +245,7 @@ fn test_build_gemini_provider_without_model() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,
@@ -280,6 +292,7 @@ fn test_deeplink_usage_script_does_not_copy_provider_credentials() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,
@@ -329,6 +342,7 @@ fn test_deeplink_usage_script_omits_explicit_credentials_that_match_provider() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,
@@ -377,6 +391,7 @@ fn test_deeplink_usage_script_preserves_distinct_usage_credentials() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,
@@ -430,6 +445,7 @@ fn test_parse_and_merge_config_claude() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: Some(config_b64),
         config_format: Some("json".to_string()),
         config_url: None,
@@ -521,6 +537,7 @@ fn test_parse_and_merge_config_url_override() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: Some(config_b64),
         config_format: Some("json".to_string()),
         config_url: None,
@@ -584,6 +601,7 @@ fn test_build_claude_provider_preserves_custom_env_fields() {
         haiku_model: Some("haiku-from-url".to_string()),
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: Some(config_b64),
         config_format: Some("json".to_string()),
         config_url: None,
@@ -639,6 +657,7 @@ fn test_build_claude_provider_without_config_unchanged() {
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         config: None,
         config_format: None,
         config_url: None,

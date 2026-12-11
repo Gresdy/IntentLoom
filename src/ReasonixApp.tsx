@@ -3,13 +3,14 @@ import { useSearchParams } from "react-router-dom";
 import {
   SquarePen, History, Settings, Command, Moon, Sun, Bot, PanelLeftClose, PanelLeftOpen,
   FolderOpen, Zap, ShieldAlert,
-  MessageCircle, RefreshCw, Loader2,
+  Activity, MessageCircle, RefreshCw, Loader2,
   LayoutGrid,
   BookOpen,
 } from "lucide-react";
 import { AGENT_TAB_ICON } from "@/components/Topbar/AgentTabIcon";
 import { useReasonixController } from "./lib/reasonixAdapter";
 import { seedTestDemo, clearTestDemo } from "./lib/testDemo";
+import { ConversationTrace } from "./components/Chat/ConversationTrace";
 import { Transcript } from "./components/Chat/ReasonixTranscript";
 import { ConversationArtifactProvider } from "./chat/conversationArtifact";
 import { Composer } from "./components/Chat/ReasonixComposer";
@@ -48,26 +49,10 @@ import {
   resolveReasoningId,
 } from "./stores/useComposerPrefsStore";
 
-// 注意：AgentsPanel / ProjectsPanel / SkillsPanel / PromptsPanel /
-// McpPanel / ExpertPanel / SearchPanel / SessionsPanel 这些面板现在
-// 全部在 SettingsDrawer 里 lazy 加载（左侧 nav 点选后右侧渲染）。侧栏
-// 只保留 3 个一级入口（聊天 / 自动化 / 项目管理），剩下的都进设置。
-// 这里不再声明任何 panel lazy 加载,所有面板都在 SettingsDrawer 里
-// 渲染。ProjectsPanel 是唯一例外 —— 侧栏「项目管理」还会打开右侧
-// slide-in,所以在这里保留一份 import。PanelLoader 是 slide-in 的
-// 通用 Suspense fallback,统一在 common/ 下。
 import { useMessageStore } from "./stores/messageStore";
 import { ProjectsPanel } from "./components/LeftPanel/ProjectsPanel";
+import { KnowledgeBasePanel } from "./components/LeftPanel/KnowledgeBasePanel";
 import { PanelLoader } from "./components/common/PanelLoader";
-
-// Hermes is intentionally absent: it lives in ALL_AGENTS as a top-tab
-// peer of Claude / Codex / Gemini, with no dedicated side panel.
-// NavKey 描述「左侧主侧栏」能直接打开的入口：
-// 聊天 / 自动化 / 项目管理 / 知识库 / 设置。
-// 「知识库」内容走 SettingsDrawer 的 knowledge tab，作为一级入口
-// 放在项目管理下面，点一下直接落到设置里的知识库面板，避免多绕齿轮。
-// 其余 10+ 个面板（agents / sessions / skills / expert / prompts / mcp / model /
-// usage / logs / search / shortcuts / about）仍合并进 Settings 里的左侧 nav。
 
 interface NavItem {
   key: NavKey;
@@ -83,7 +68,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { key: "chat",       icon: <MessageCircle size={18} />, label: "聊天" },
   { key: "automation", icon: <Zap size={18} />,          label: "自动化" },
-  { key: "projects",   icon: <FolderOpen size={18} />,   label: "项目管理" },
+  { key: "projects",   icon: <FolderOpen size={18} />,   label: "项目工作台" },
   { key: "knowledge",  icon: <BookOpen size={18} />,     label: "知识库" },
 ];
 
@@ -127,7 +112,7 @@ function isNavKey(value: string | null): value is NavKey {
 const PANEL_TITLES: Record<NavKey, string> = {
   chat: "聊天",
   automation: "自动化",
-  projects: "项目管理",
+  projects: "项目工作台",
   knowledge: "知识库",
   settings: "设置",
 };
@@ -136,7 +121,7 @@ export const ReasonixApp: React.FC = () => {
   const {
     state, send, cancel, approve,
     newSession, listSessions, resumeSession, deleteSession, renameSession, pickWorkspace,
-    setModel,
+    setModel, selectWorkspace,
   } = useReasonixController();
 
   // Per-CLI mode + reasoning selection lives in its own store so it
@@ -233,6 +218,7 @@ export const ReasonixApp: React.FC = () => {
   // browser back/forward, and reload all stay in sync.
   const [searchParams, setSearchParams] = useSearchParams();
   const panelParam = searchParams.get("panel");
+  const [conversationView, setConversationView] = useState<"chat" | "trace">("chat");
   const activeNav: NavKey = isNavKey(panelParam) ? panelParam : "chat";
   // 「知识库」走 SettingsDrawer 的 knowledge tab，不开右侧 slide-in。
   // `isMainView` — the main area is showing a non-chat panel
@@ -370,10 +356,12 @@ export const ReasonixApp: React.FC = () => {
       } else if (key === "settings") {
         next.set("view", "settings");
       } else if (key === "knowledge") {
-        // 「知识库」是侧栏一级入口，但内容走 SettingsDrawer 的
-        // knowledge tab —— 直接落到目标面板，避免用户多绕一层。
-        next.set("view", "settings");
-        next.set("tab", "knowledge");
+        // 知识库是侧栏一级入口 —— 跟自动化 / 项目管理一样直接走
+        // `?panel=knowledge`，在主页面渲染 KnowledgeBasePanel。
+        // Settings 抽屉里仍然有 knowledge tab（更深的管理），但
+        // 不再是侧栏点击的必经路径。
+        next.set("panel", "knowledge");
+        next.delete("view");
       } else {
         next.set("panel", key);
         next.delete("view");
@@ -553,8 +541,8 @@ export const ReasonixApp: React.FC = () => {
 
   // Right panel content
   const renderRightPanel = () => {
-    // 侧栏精简后,只有 自动化 / 项目管理 会打开右侧 slide-in;聊天关闭它,
-    // 其余面板全部走 Settings 弹框,不在右侧 slide-in 里渲染。
+    // 侧栏的 自动化 / 项目管理 / 知识库 三个非聊天一级入口都在
+    // 主页面（.main-panel）里直接渲染。聊天关闭 panel，恢复 transcript。
     switch (activeNav) {
       case "automation":
         return (
@@ -569,7 +557,20 @@ export const ReasonixApp: React.FC = () => {
       case "projects":
         return (
           <Suspense fallback={<PanelLoader />}>
-            <ProjectsPanel />
+            <ProjectsPanel
+              canStartChat={!state.running}
+              onStartChat={(path) => {
+                selectWorkspace(path);
+                newSession();
+                handleNavClick("chat");
+              }}
+            />
+          </Suspense>
+        );
+      case "knowledge":
+        return (
+          <Suspense fallback={<PanelLoader />}>
+            <KnowledgeBasePanel />
           </Suspense>
         );
       default:
@@ -786,6 +787,7 @@ export const ReasonixApp: React.FC = () => {
                 <div className="main-panel__title">
                   {activeNav === "automation" && <Zap size={14} className="ilo-fg-accent" />}
                   {activeNav === "projects" && <FolderOpen size={14} className="ilo-fg-accent" />}
+                  {activeNav === "knowledge" && <BookOpen size={14} className="ilo-fg-accent" />}
                   {PANEL_TITLES[activeNav]}
                 </div>
               </header>
@@ -796,7 +798,13 @@ export const ReasonixApp: React.FC = () => {
           ) : (
             <>
               <TopUsage />
-              <ConversationArtifactProvider conversationId={currentConversationId}>
+              <div className="conversation-switch" role="group" aria-label="会话视图">
+                <button type="button" aria-pressed={conversationView === "chat"} onClick={() => setConversationView("chat")}><MessageCircle size={14} /> 对话</button>
+                <button type="button" aria-pressed={conversationView === "trace"} onClick={() => setConversationView("trace")}><Activity size={14} /> 轨迹</button>
+              </div>
+              {conversationView === "trace" ? (
+                <ConversationTrace key={currentConversationId ?? "draft"} items={state.items} />
+              ) : <ConversationArtifactProvider conversationId={currentConversationId}>
                 <Transcript
                   items={state.items}
                   onNewChat={newSession}
@@ -805,7 +813,7 @@ export const ReasonixApp: React.FC = () => {
                   onEditUserMessage={handleEditUserMessage}
                   onRegenerateAssistant={handleRegenerateAssistant}
                 />
-              </ConversationArtifactProvider>
+              </ConversationArtifactProvider>}
             </>
           )}
         </main>

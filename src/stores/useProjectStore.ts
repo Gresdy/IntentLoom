@@ -27,10 +27,11 @@ export const useProjectStore = create<ProjectState>()(
         const existing = projects.find((p) => p.path === path);
         if (existing) return existing;
 
-        const id = `project-${path
+        const pathId = `project-${path
           .toLowerCase()
           .replace(/[^a-z0-9]/g, "-")
           .replace(/-+/g, "-")}`;
+        const id = projects.some((project) => project.id === pathId) ? crypto.randomUUID() : pathId;
         const newProject: ProjectConfig = {
           id,
           name,

@@ -329,6 +329,13 @@ fn build_claude_settings(request: &DeepLinkImportRequest) -> serde_json::Value {
         );
     }
 
+    if let Some(fable_model) = &request.fable_model {
+        env.insert(
+            "ANTHROPIC_DEFAULT_FABLE_MODEL".to_string(),
+            json!(fable_model),
+        );
+    }
+
     json!({ "env": env })
 }
 
@@ -679,6 +686,13 @@ fn merge_claude_config(
             .get("ANTHROPIC_DEFAULT_OPUS_MODEL")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string());
+    }
+
+    if request.fable_model.is_none() {
+        request.fable_model = env
+            .get("ANTHROPIC_DEFAULT_FABLE_MODEL")
+            .and_then(|value| value.as_str())
+            .map(str::to_owned);
     }
 
     Ok(())

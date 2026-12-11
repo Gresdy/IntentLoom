@@ -2898,6 +2898,13 @@
     "suggestedDefaultsHint": "このプリセットの推奨デフォルトモデル設定を使用します"
   },
   "subscription": {
+    "pace": {
+      "rapid": "非常に速い",
+      "ahead": "速め",
+      "below": "余裕あり",
+      "normal": "通常",
+      "elapsed": "期間の {{percent}}% が経過"
+    },
     "title": "サブスクリプションクォータ",
     "fiveHour": "5時間",
     "sevenDay": "7日間",

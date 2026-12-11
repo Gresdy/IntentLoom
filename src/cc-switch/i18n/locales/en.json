@@ -2898,6 +2898,13 @@
     "suggestedDefaultsHint": "Use this preset's recommended default model configuration"
   },
   "subscription": {
+    "pace": {
+      "rapid": "Very fast",
+      "ahead": "Ahead",
+      "below": "Below pace",
+      "normal": "On pace",
+      "elapsed": "{{percent}}% of window elapsed"
+    },
     "title": "Subscription Quota",
     "fiveHour": "5-Hour",
     "sevenDay": "7-Day",

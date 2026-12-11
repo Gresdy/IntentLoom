@@ -122,6 +122,10 @@ fn parse_provider_deeplink(
     let haiku_model = params.get("haikuModel").cloned();
     let sonnet_model = params.get("sonnetModel").cloned();
     let opus_model = params.get("opusModel").cloned();
+    let fable_model = params
+        .get("fableModel")
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
     let icon = params
         .get("icon")
         .map(|v| v.trim().to_lowercase())
@@ -159,6 +163,7 @@ fn parse_provider_deeplink(
         haiku_model,
         sonnet_model,
         opus_model,
+        fable_model,
         content: None,
         description: None,
         apps: None,
@@ -231,6 +236,7 @@ fn parse_prompt_deeplink(
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         apps: None,
         repo: None,
         directory: None,
@@ -297,6 +303,7 @@ fn parse_mcp_deeplink(
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         content: None,
         description: None,
         repo: None,
@@ -352,6 +359,7 @@ fn parse_skill_deeplink(
         haiku_model: None,
         sonnet_model: None,
         opus_model: None,
+        fable_model: None,
         content: None,
         description: None,
         apps: None,

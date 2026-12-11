@@ -82,6 +82,9 @@ pub struct DeepLinkImportRequest {
     /// Optional Opus model (Claude only, v3.7.1+)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub opus_model: Option<String>,
+    /// Optional Fable model.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fable_model: Option<String>,
 
     // ============ Prompt-specific fields ============
     /// Base64 encoded Markdown content
