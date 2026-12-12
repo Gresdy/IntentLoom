@@ -137,26 +137,31 @@ pub async fn delete_prompt(id: i64) -> Result<bool, String> {
 
 #[command]
 pub async fn enable_prompt(id: i64) -> Result<bool, String> {
-    let now = chrono::Utc::now().to_rfc3339();
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = db::get_connection();
-        // Disable all others first so only one prompt is active at a time
-        // (matches the existing UI affordance of "currently enabled").
-        conn.execute(
-            "UPDATE prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1",
-            params![now],
-        )
-        .map_err(|e| e.to_string())?;
-        let n = conn
-            .execute(
-                "UPDATE prompts SET enabled = 1, updated_at = ?1 WHERE id = ?2",
-                params![now, id],
-            )
-            .map_err(|e| e.to_string())?;
-        Ok(n > 0)
+        let mut conn = db::get_connection();
+        activate_prompt(&mut conn, id, &chrono::Utc::now().to_rfc3339())
+            .map_err(|error| error.to_string())
     })
     .await
-    .map_err(|e| format!("join error: {e}"))?
+    .map_err(|error| format!("join error: {error}"))?
+}
+
+fn activate_prompt(conn: &mut rusqlite::Connection, id: i64, now: &str) -> rusqlite::Result<bool> {
+    let transaction = conn.transaction()?;
+    transaction.execute(
+        "UPDATE prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1 AND id <> ?2",
+        params![now, id],
+    )?;
+    let changed = transaction.execute(
+        "UPDATE prompts SET enabled = 1, updated_at = ?1 WHERE id = ?2",
+        params![now, id],
+    )?;
+    if changed == 0 {
+        transaction.rollback()?;
+        return Ok(false);
+    }
+    transaction.commit()?;
+    Ok(true)
 }
 
 #[command]
@@ -213,4 +218,24 @@ mod tests {
         let prompt = fetch_prompt_with_conn(&conn, id).unwrap();
         assert_eq!(prompt.name, "Explain");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn activating_missing_or_rejected_prompt_keeps_the_active_prompt() {
+    let mut conn = rusqlite::Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE prompts(id INTEGER PRIMARY KEY, enabled INTEGER, updated_at TEXT);
+         INSERT INTO prompts VALUES (1, 1, 'old'), (2, 0, 'old'), (3, 0, 'old');
+         CREATE TRIGGER reject_prompt BEFORE UPDATE ON prompts WHEN NEW.id = 2
+         BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
+    ).unwrap();
+    assert!(!activate_prompt(&mut conn, 99, "next").unwrap());
+    assert!(activate_prompt(&mut conn, 2, "next").is_err());
+    let active_id = |conn: &rusqlite::Connection| {
+        conn.query_row("SELECT id FROM prompts WHERE enabled = 1", [], |row| row.get::<_, i64>(0)).unwrap()
+    };
+    assert_eq!(active_id(&conn), 1);
+    assert!(activate_prompt(&mut conn, 3, "next").unwrap());
+    assert_eq!(active_id(&conn), 3);
 }
