@@ -254,11 +254,14 @@ pub fn decrypt_secret(value: &str) -> Result<String, String> {
 }
 
 pub fn get_connection() -> std::sync::MutexGuard<'static, Connection> {
-    DB_CONNECTION
-        .get()
-        .expect("Database not initialized")
+    lock_connection(DB_CONNECTION.get().expect("Database not initialized"))
+}
+
+fn lock_connection(connection: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
+    // SQLite remains usable after a Rust panic unwinds and releases the guard.
+    connection
         .lock()
-        .expect("Failed to lock database connection")
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn migrate_experts(conn: &Connection) -> rusqlite::Result<()> {
@@ -324,4 +327,20 @@ fn restarting_marks_partial_imports_failed_and_keeps_ready_chunks() {
     assert_eq!(status, "failed");
     let chunk: String = conn.query_row("SELECT doc_id FROM kb_chunks", [], |row| row.get(0)).unwrap();
     assert_eq!(chunk, "done");
+}
+
+#[cfg(test)]
+#[test]
+fn poisoned_database_connection_recovers_instead_of_failing_forever() {
+    let connection = Mutex::new(Connection::open_in_memory().unwrap());
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = connection.lock().unwrap();
+        panic!("test panic while the lock is held");
+    }));
+    // The mutex is poisoned, but the connection is still valid. Locking
+    // must succeed — otherwise a single panic would disable every
+    // `get_connection()` call site for the rest of the process lifetime
+    // (the `OnceLock` holding the connection is never recreated).
+    let guard = lock_connection(&connection);
+    assert!(guard.query_row("SELECT 1", [], |row| row.get::<_, i32>(0)).is_ok());
 }
