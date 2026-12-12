@@ -65,6 +65,9 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}))
         // 关键: 在 invoke_handler 之前初始化 cc-switch 的 SQLite + AppState 并 manage()
         .setup(|app| {
+            if let Err(error) = db::recover_interrupted_imports(&db::get_connection()) {
+                log::error!("Failed to recover interrupted knowledge base imports: {error}");
+            }
             // 关键: 把 cc-switch 的 SQLite + AppState 初始化并 manage() 给 Tauri runtime,
             // 否则 invoke("cc_switch_*") 全部 "state not found"
             // —— 用户说"没有真正融合"的根因。

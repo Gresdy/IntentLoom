@@ -295,3 +295,33 @@ fn legacy_experts_keep_existing_rows_after_migration() {
     }).unwrap();
     assert_eq!(row, ("Saved".into(), 1, 0, 0));
 }
+
+pub(crate) fn recover_interrupted_imports(conn: &Connection) -> rusqlite::Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    transaction.execute(
+        "DELETE FROM kb_chunks WHERE doc_id IN (SELECT id FROM kb_documents WHERE status = 'ingesting')",
+        [],
+    )?;
+    transaction.execute(
+        "UPDATE kb_documents SET status = 'failed', error = 'Import interrupted. Select the file again to retry.', chunk_count = 0 WHERE status = 'ingesting'",
+        [],
+    )?;
+    transaction.commit()
+}
+
+#[cfg(test)]
+#[test]
+fn restarting_marks_partial_imports_failed_and_keeps_ready_chunks() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "CREATE TABLE kb_documents(id TEXT, status TEXT, error TEXT, chunk_count INTEGER);
+         CREATE TABLE kb_chunks(doc_id TEXT);
+         INSERT INTO kb_documents VALUES ('partial', 'ingesting', NULL, 2), ('done', 'ready', NULL, 1);
+         INSERT INTO kb_chunks VALUES ('partial'), ('partial'), ('done');",
+    ).unwrap();
+    recover_interrupted_imports(&conn).unwrap();
+    let status: String = conn.query_row("SELECT status FROM kb_documents WHERE id = 'partial'", [], |row| row.get(0)).unwrap();
+    assert_eq!(status, "failed");
+    let chunk: String = conn.query_row("SELECT doc_id FROM kb_chunks", [], |row| row.get(0)).unwrap();
+    assert_eq!(chunk, "done");
+}

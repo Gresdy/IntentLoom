@@ -4,7 +4,7 @@
 use crate::db::get_connection;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::command;
 use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
@@ -133,9 +133,13 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<KbDocument> {
     })
 }
 
-fn fetch_kb(id: &str) -> Result<KnowledgeBase, String> {
-    let conn = get_connection();
-    fetch_kb_with_conn(&conn, id)
+async fn fetch_kb(id: String) -> Result<KnowledgeBase, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        fetch_kb_with_conn(&conn, &id)
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 fn fetch_kb_with_conn(conn: &Connection, id: &str) -> Result<KnowledgeBase, String> {
@@ -553,17 +557,18 @@ fn mark_failed_doc(
     Ok(())
 }
 
-fn mark_failed_doc_id(doc_id: &str, err: &str) -> Result<(), String> {
-    let conn = get_connection();
-    conn.execute(
-        "UPDATE kb_documents SET status = 'failed', error = ?1 WHERE id = ?2",
-        params![err, doc_id],
+fn fail_ingestion(doc_id: &str, problem: &str) -> Result<(), String> {
+    let mut conn = get_connection();
+    let tx = conn.transaction().map_err(|error| error.to_string())?;
+    tx.execute("DELETE FROM kb_chunks WHERE doc_id = ?1", params![doc_id])
+        .map_err(|error| error.to_string())?;
+    tx.execute(
+        "UPDATE kb_documents SET status = 'failed', error = ?1, chunk_count = 0 WHERE id = ?2",
+        params![problem, doc_id],
     )
-    .map_err(|e| e.to_string())?;
-    Ok(())
+    .map_err(|error| error.to_string())?;
+    tx.commit().map_err(|error| error.to_string())
 }
-
-// ── 文档入库（解析 → 切片 → 嵌入 → 写库） ───────────────────────────────
 
 // The renderer can initiate the picker but cannot supply filesystem paths for ingestion.
 #[derive(Serialize)]
@@ -578,6 +583,7 @@ pub async fn import_kb_documents(
     app: tauri::AppHandle,
     kb_id: String,
 ) -> Result<Vec<DocumentImportOutcome>, String> {
+    let kb = fetch_kb(kb_id).await?;
     let (send, receive) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
@@ -592,13 +598,7 @@ pub async fn import_kb_documents(
         let outcome = match path.into_path() {
             Ok(path) => {
                 let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
-                let Some(source_path) = path.to_str() else {
-                    results.push(DocumentImportOutcome::Failed {
-                        message: format!("{name} · File path is not valid UTF-8"),
-                    });
-                    continue;
-                };
-                match ingest_kb_document(kb_id.clone(), source_path.to_owned()).await {
+                match ingest_document(&kb, path).await {
                     Ok(result) => DocumentImportOutcome::Imported { result },
                     Err(error) => DocumentImportOutcome::Failed { message: format!("{name} · {error}") },
                 }
@@ -610,108 +610,117 @@ pub async fn import_kb_documents(
     Ok(results)
 }
 
-async fn ingest_kb_document(
-    kb_id: String,
-    source_path: String,
-) -> Result<IngestDocumentResult, String> {
-    let kb = fetch_kb(&kb_id)?;
-    let path = Path::new(&source_path);
-    if !path.is_file() {
-        return Err(format!("not a file: {source_path}"));
+fn prepare_document(kb: &KnowledgeBase, path: &Path, doc_id: &str) -> Result<Vec<Chunk>, String> {
+    let metadata = path.metadata().map_err(|error| format!("Could not read file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("Selected path is not a file".to_string());
     }
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| source_path.clone());
-    let size_bytes = std::fs::metadata(path).map(|m| m.len() as i64).unwrap_or(0);
+    let source_path = path.to_string_lossy();
+    let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+    let size_bytes = i64::try_from(metadata.len()).map_err(|error| error.to_string())?;
 
     let (mime, text) = match parse_document(path) {
-        Ok(t) => t,
-        Err(e) => {
-            mark_failed_doc(&kb_id, &name, &source_path, &mime_of(path), size_bytes, &e)?;
-            return Err(e);
+        Ok((mime, text)) if !text.trim().is_empty() => (mime, text),
+        other => {
+            let error = other.err().unwrap_or_else(|| "文档解析后为空".to_string());
+            mark_failed_doc(&kb.id, &name, &source_path, &mime_of(path), size_bytes, &error)?;
+            return Err(error);
         }
     };
     let char_count = text.chars().count() as i64;
-    if char_count == 0 {
-        let e = "文档解析后为空".to_string();
-        mark_failed_doc(&kb_id, &name, &source_path, &mime, size_bytes, &e)?;
-        return Err(e);
-    }
+    let chunks = split_text_into_chunks(
+        &text, kb.chunk_size.max(50) as usize, kb.chunk_overlap.max(0) as usize,
+    );
+    let conn = get_connection();
+    conn.execute(
+        "INSERT INTO kb_documents (id, kb_id, name, source_path, mime_type, size_bytes, char_count, status)          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ingesting')",
+        params![doc_id, kb.id, name, source_path, mime, size_bytes, char_count],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(chunks)
+}
 
-    let chunk_size = kb.chunk_size.max(50) as usize;
-    let overlap = kb.chunk_overlap.max(0) as usize;
-    let chunks = split_text_into_chunks(&text, chunk_size, overlap);
-    if chunks.is_empty() {
-        let e = "切片为空".to_string();
-        mark_failed_doc(&kb_id, &name, &source_path, &mime, size_bytes, &e)?;
-        return Err(e);
-    }
-
+async fn ingest_document(kb: &KnowledgeBase, path: PathBuf) -> Result<IngestDocumentResult, String> {
     let doc_id = format!("doc-{}", Uuid::new_v4());
-    {
-        let conn = get_connection();
-        conn.execute(
-            "INSERT INTO kb_documents (id, kb_id, name, source_path, mime_type, size_bytes, char_count, status) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ingesting')",
-            params![doc_id, kb_id, name, source_path, mime, size_bytes, char_count],
-        )
-        .map_err(|e| e.to_string())?;
+    let preparation_id = doc_id.clone();
+    let settings = kb.clone();
+    let chunks = tauri::async_runtime::spawn_blocking(move || prepare_document(&settings, &path, &preparation_id))
+        .await.map_err(|error| error.to_string())??;
+    let result = write_document_chunks(kb, &doc_id, chunks).await;
+    if let Err(problem) = &result {
+        let id = doc_id.clone();
+        let description = problem.clone();
+        tauri::async_runtime::spawn_blocking(move || fail_ingestion(&id, &description))
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result)
+            .map_err(|error| format!("{problem}. Failed to save document status: {error}"))?;
     }
+    result
+}
 
-    let batch_size = 32usize;
-    let mut total_written = 0i32;
-    for batch in chunks.chunks(batch_size) {
-        let texts: Vec<String> = batch.iter().map(|c| c.content.clone()).collect();
-        let vectors = match embed_texts(&kb.api_base, &kb.api_key, &kb.embed_model, &texts).await {
-            Ok(v) => v,
-            Err(e) => {
-                let msg = format!("embedding failed: {e}");
-                let _ = mark_failed_doc_id(&doc_id, &msg);
-                return Err(msg);
-            }
-        };
+async fn write_document_chunks(
+    kb: &KnowledgeBase,
+    doc_id: &str,
+    chunks: Vec<Chunk>,
+) -> Result<IngestDocumentResult, String> {
+    let chunk_count = i32::try_from(chunks.len()).map_err(|error| error.to_string())?;
+    if chunk_count == 0 {
+        return Err("切片为空".to_string());
+    }
+    let mut chunks = chunks.into_iter();
+    let mut ordinal = 0i32;
+    loop {
+        let batch: Vec<_> = chunks.by_ref().take(32).collect();
+        if batch.is_empty() {
+            break;
+        }
+        let texts: Vec<String> = batch.iter().map(|chunk| chunk.content.clone()).collect();
+        let vectors = embed_texts(&kb.api_base, &kb.api_key, &kb.embed_model, &texts)
+            .await.map_err(|error| format!("embedding failed: {error}"))?;
         if vectors.len() != batch.len() {
-            let msg = format!(
-                "embedding 返回数量与切片数不一致 ({} != {})",
-                vectors.len(),
-                batch.len()
-            );
-            let _ = mark_failed_doc_id(&doc_id, &msg);
-            return Err(msg);
+            return Err(format!("embedding 返回数量与切片数不一致 ({} != {})", vectors.len(), batch.len()));
         }
-        let conn = get_connection();
-        for (c, vec) in batch.iter().zip(vectors.iter()) {
-            let id = format!("chk-{}", Uuid::new_v4());
-            let vec_json = serde_json::to_string(vec).map_err(|e| e.to_string())?;
-            conn.execute(
-                "INSERT INTO kb_chunks (id, kb_id, doc_id, ord, content, embedding, char_start, char_end) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![id, kb_id, doc_id, total_written, c.content, vec_json, c.char_start as i32, c.char_end as i32],
-            )
-            .map_err(|e| e.to_string())?;
-            total_written += 1;
-        }
+        let kb_id = kb.id.clone();
+        let doc_id = doc_id.to_string();
+        let size = batch.len() as i32;
+        tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+            let mut conn = get_connection();
+            let tx = conn.transaction().map_err(|error| error.to_string())?;
+            for (index, (chunk, vector)) in batch.into_iter().zip(vectors).enumerate() {
+                let id = format!("chk-{}", Uuid::new_v4());
+                let embedding = serde_json::to_string(&vector).map_err(|error| error.to_string())?;
+                tx.execute(
+                    "INSERT INTO kb_chunks (id, kb_id, doc_id, ord, content, embedding, char_start, char_end)                      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    params![id, kb_id, doc_id, ordinal + index as i32, chunk.content, embedding, chunk.char_start as i64, chunk.char_end as i64],
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            tx.commit().map_err(|error| error.to_string())
+        }).await.map_err(|error| error.to_string())??;
+        ordinal += size;
     }
 
-    let doc = {
-        let conn = get_connection();
-        conn.execute(
+    let kb_id = kb.id.clone();
+    let doc_id = doc_id.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut conn = get_connection();
+        let tx = conn.transaction().map_err(|error| error.to_string())?;
+        tx.execute(
             "UPDATE kb_documents SET status = 'ready', chunk_count = ?1 WHERE id = ?2",
-            params![total_written, doc_id],
+            params![chunk_count, doc_id],
         )
-        .map_err(|e| e.to_string())?;
-        conn.execute(
+        .map_err(|error| error.to_string())?;
+        tx.execute(
             "UPDATE knowledge_bases SET updated_at = datetime('now') WHERE id = ?1",
             params![kb_id],
         )
-        .map_err(|e| e.to_string())?;
-        fetch_document_with_conn(&conn, &doc_id)?
-    };
-    Ok(IngestDocumentResult {
-        document: doc,
-        chunk_count: total_written,
+        .map_err(|error| error.to_string())?;
+        let document = fetch_document_with_conn(&tx, &doc_id)?;
+        tx.commit().map_err(|error| error.to_string())?;
+        Ok(IngestDocumentResult { document, chunk_count })
     })
+    .await.map_err(|error| error.to_string())?
 }
 
 // ── 检索 ──────────────────────────────────────────────────────────────────
@@ -724,7 +733,7 @@ pub async fn kb_search(
     query: String,
     top_k: Option<i32>,
 ) -> Result<Vec<KbCitation>, String> {
-    let kb = fetch_kb(&kb_id)?;
+    let kb = fetch_kb(kb_id.clone()).await?;
     let trimmed = query.trim();
     if trimmed.is_empty() {
         return Ok(Vec::new());
@@ -741,49 +750,53 @@ pub async fn kb_search(
         .next()
         .ok_or_else(|| "embedding returned empty".to_string())?;
 
-    let conn = get_connection();
-    let mut stmt = conn
-        .prepare(
-            "SELECT c.id, c.doc_id, c.content, c.ord, c.embedding, d.name \
-             FROM kb_chunks c JOIN kb_documents d ON d.id = c.doc_id \
-             WHERE c.kb_id = ?1",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map(params![kb_id], |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get::<_, i64>(3)? as i32,
-                r.get(4)?,
-                r.get(5)?,
-            ))
-        })
-        .map_err(|e| e.to_string())?
-        .collect::<Result<Vec<(String, String, String, i32, String, String)>, _>>()
-        .map_err(|error| error.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        let mut stmt = conn
+            .prepare(
+                "SELECT c.id, c.doc_id, c.content, c.ord, c.embedding, d.name \
+                 FROM kb_chunks c JOIN kb_documents d ON d.id = c.doc_id \
+                 WHERE c.kb_id = ?1 AND d.status = 'ready'",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![kb_id], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get::<_, i64>(3)? as i32,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            })
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<(String, String, String, i32, String, String)>, _>>()
+            .map_err(|error| error.to_string())?;
 
-    let mut scored: Vec<(f32, KbCitation)> = Vec::with_capacity(rows.len());
-    for (chunk_id, doc_id, content, ord, embedding, doc_name) in rows {
-        let vec: Vec<f32> = serde_json::from_str(&embedding)
-            .map_err(|error| format!("Invalid embedding for {chunk_id}: {error}"))?;
-        let score = cosine_similarity(&query_vec, &vec);
-        let preview: String = content.chars().take(160).collect();
-        scored.push((
-            score,
-            KbCitation {
-                doc_id,
-                doc_name,
-                chunk_id,
-                ord,
+        let mut scored: Vec<(f32, KbCitation)> = Vec::with_capacity(rows.len());
+        for (chunk_id, doc_id, content, ord, embedding, doc_name) in rows {
+            let vec: Vec<f32> = serde_json::from_str(&embedding)
+                .map_err(|error| format!("Invalid embedding for {chunk_id}: {error}"))?;
+            let score = cosine_similarity(&query_vec, &vec);
+            let preview: String = content.chars().take(160).collect();
+            scored.push((
                 score,
-                preview,
-            },
-        ));
-    }
-    scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
-    Ok(scored.into_iter().take(k).map(|(_, c)| c).collect())
+                KbCitation {
+                    doc_id,
+                    doc_name,
+                    chunk_id,
+                    ord,
+                    score,
+                    preview,
+                },
+            ));
+        }
+        scored.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        Ok(scored.into_iter().take(k).map(|(_, c)| c).collect())
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 // ── 问答 ──────────────────────────────────────────────────────────────────
