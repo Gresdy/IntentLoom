@@ -23,3 +23,11 @@
 .workbench-more { margin: 10px 14px; }
 .workbench-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 @media (max-width: 1000px) { .workbench-columns { grid-template-columns: minmax(0, 1fr); } }
+.workbench-secondary { min-width: 0; display: grid; gap: 16px; }
+.workbench-calendar-month { display: flex; justify-content: space-between; align-items: center; margin: 0 16px 10px; font-size: 13px; }
+.workbench-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 0 12px 12px; }
+.workbench-calendar-weekday { text-align: center; color: var(--fg-dim); font-size: 12px; padding-block: 4px; }
+.personal-workbench .workbench-calendar-day { min-width: 0; min-height: 42px; flex-direction: column; gap: 1px; padding: 4px 0; border-color: transparent; font-variant-numeric: tabular-nums; }
+.workbench-calendar-day small { font-size: 10px; color: var(--accent); }
+.personal-workbench .workbench-calendar-day[aria-current="date"] { border-color: var(--border); font-weight: 650; }
+.personal-workbench .workbench-calendar-day[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); color: var(--accent); }
