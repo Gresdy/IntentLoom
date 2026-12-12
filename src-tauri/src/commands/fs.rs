@@ -374,8 +374,7 @@ fn search_project(root: &Path, query: &str) -> ProjectSearchResults {
 #[command]
 pub async fn open_directory(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let path = std::fs::canonicalize(path)
-            .map_err(|error| format!("Failed to resolve directory: {error}"))?;
+        let path = canonical_project_path(Path::new(&path))?;
         if !path.is_dir() {
             return Err("Path is not a directory".to_string());
         }
