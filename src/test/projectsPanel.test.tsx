@@ -38,4 +38,34 @@ describe("project workbench", () => {
     fireEvent.click(screen.getByRole("button", { name: "在项目中聊天" }));
     expect(startChat).toHaveBeenCalledWith("/projects/archive");
   });
+  it("refreshes expanded folders and collapses them only when requested", async () => {
+    const folder = { name: "docs", path: "/projects/archive/docs", file_type: "directory" };
+    let updated = false;
+    vi.mocked(invoke).mockImplementation(async (command, args) => {
+      if (command === "pick_project_directory") return "/projects/archive";
+      const dirPath =
+        args && typeof args === "object" && !Array.isArray(args) && !(args instanceof ArrayBuffer)
+          ? (args as Record<string, unknown>).dirPath
+          : undefined;
+      if (command === "read_dir" && dirPath === folder.path) {
+        const name = updated ? "latest.md" : "draft.md";
+        return [{ name, path: `${folder.path}/${name}`, file_type: "file" }];
+      }
+      if (command === "read_dir") return [folder];
+      throw new Error(command);
+    });
+    render(<ProjectsPanel canStartChat onStartChat={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "添加目录" }));
+    fireEvent.click(await screen.findByRole("button", { name: "docs" }));
+    expect(await screen.findByRole("button", { name: "draft.md" })).toBeVisible();
+
+    updated = true;
+    fireEvent.click(screen.getByRole("button", { name: "刷新当前视图" }));
+    expect(await screen.findByRole("button", { name: "latest.md" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "docs" })).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(screen.getByRole("button", { name: "全部折叠" }));
+    expect(screen.getByRole("button", { name: "docs" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "latest.md" })).toBeNull();
+  });
+
 });

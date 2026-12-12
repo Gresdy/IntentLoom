@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronRight, ChevronsUp, FileText, FolderOpen, GitBranch, MessageSquarePlus, Plus, RefreshCw, X } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { useProjectStore } from "@/stores/useProjectStore";
@@ -7,11 +7,12 @@ import "./projectsPanel.css";
 type FileNode = { name: string; path: string; file_type: "file" | "directory" };
 type ProjectChange = { path: string; index: string; worktree: string };
 type Preview = { name: string; content: string; error?: boolean };
-type LoadState<T> = { value?: T; error?: string };
+type LoadState<T> = { value?: T; error?: string; loading?: boolean };
+type TreeState = { revision: number; expanded: ReadonlySet<string>; toggle: (path: string) => void };
 
-function readProjectData<T>(command: string, dirPath: string, set: (next: LoadState<T>) => void) {
+function readProjectData<T>(command: string, dirPath: string, set: Dispatch<SetStateAction<LoadState<T>>>) {
   let active = true;
-  set({});
+  set(({ value }) => ({ value, loading: true }));
   void invoke<T>(command, { dirPath }).then(
     (value) => { if (active) set({ value }); },
     (error) => { if (active) set({ error: String(error) }); },
@@ -19,8 +20,9 @@ function readProjectData<T>(command: string, dirPath: string, set: (next: LoadSt
   return () => { active = false; };
 }
 
-function DirectoryItems({ data, selected, onSelect }: {
+function DirectoryItems({ data, selected, onSelect, tree }: {
   data: LoadState<FileNode[]>;
+  tree: TreeState;
   selected: string;
   onSelect: (node: FileNode) => void;
 }) {
@@ -28,20 +30,21 @@ function DirectoryItems({ data, selected, onSelect }: {
   if (!data.value) return <p role="status" className="project-note">正在读取目录…</p>;
   if (!data.value.length) return <p className="project-note">目录为空</p>;
   return <ul className="project-tree">{data.value.map((node) => (
-    <li key={node.path}><TreeItem node={node} selected={selected} onSelect={onSelect} /></li>
+    <li key={node.path}><TreeItem node={node} selected={selected} onSelect={onSelect} tree={tree} /></li>
   ))}</ul>;
 }
 
-function TreeItem({ node, selected, onSelect }: {
+function TreeItem({ node, selected, onSelect, tree }: {
   node: FileNode;
+  tree: TreeState;
   selected: string;
   onSelect: (node: FileNode) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const expanded = tree.expanded.has(node.path);
   const [children, setChildren] = useState<LoadState<FileNode[]>>({});
   useEffect(() => {
     if (expanded) return readProjectData("read_dir", node.path, setChildren);
-  }, [expanded, node.path]);
+  }, [expanded, node.path, tree.revision]);
 
   const directory = node.file_type === "directory";
   return <>
@@ -51,12 +54,12 @@ function TreeItem({ node, selected, onSelect }: {
       aria-expanded={directory ? expanded : undefined}
       aria-pressed={directory ? undefined : selected === node.path}
       title={node.name}
-      onClick={() => directory ? setExpanded(!expanded) : onSelect(node)}
+      onClick={() => directory ? tree.toggle(node.path) : onSelect(node)}
     >
       {directory ? <ChevronRight size={14} className={expanded ? "project-chevron-open" : ""} /> : <FileText size={14} />}
       <span>{node.name}</span>
     </button>
-    {expanded && <DirectoryItems data={children} selected={selected} onSelect={onSelect} />}
+    {expanded && <DirectoryItems data={children} selected={selected} onSelect={onSelect} tree={tree} />}
   </>;
 }
 
@@ -82,7 +85,7 @@ function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "c
   const [changes, setChanges] = useState<LoadState<ProjectChange[] | null>>({});
   const [fileRevision, setFileRevision] = useState(0);
   const [changeRevision, setChangeRevision] = useState(0);
-  const [treeRevision, setTreeRevision] = useState(0);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [selected, setSelected] = useState<FileNode | null>(null);
 
   useEffect(() => readProjectData("read_dir", path, setFiles), [path, fileRevision]);
@@ -90,8 +93,18 @@ function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "c
     if (tab === "changes") return readProjectData("project_git_changes", path, setChanges);
   }, [tab, path, changeRevision]);
 
+  const tree: TreeState = {
+    revision: fileRevision,
+    expanded,
+    toggle: (path) => setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    }),
+  };
   const error = tab === "files" ? files.error : changes.error;
-  const busy = tab === "files" ? !files.value && !error : changes.value === undefined && !error;
+  const busy = tab === "files" ? files.loading : changes.loading;
 
   return <div className="project-explorer">
     <section className="project-browser" aria-label="项目资源">
@@ -105,11 +118,11 @@ function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "c
             if (tab === "files") setFileRevision((revision) => revision + 1);
             else setChangeRevision((revision) => revision + 1);
           }}><RefreshCw size={16} /></button>
-          {tab === "files" && <button type="button" aria-label="全部折叠" title="全部折叠" onClick={() => setTreeRevision((revision) => revision + 1)}><ChevronsUp size={16} /></button>}
+          {tab === "files" && <button type="button" aria-label="全部折叠" title="全部折叠" onClick={() => setExpanded(new Set())}><ChevronsUp size={16} /></button>}
         </div>
       </div>
       <div className="project-list">
-        {tab === "files" ? <DirectoryItems key={treeRevision} data={files} selected={selected?.path ?? ""} onSelect={setSelected} /> :
+        {tab === "files" ? <DirectoryItems data={files} selected={selected?.path ?? ""} onSelect={setSelected} tree={tree} /> :
           busy ? <p role="status" className="project-note">正在读取 Git 变更…</p> :
           error ? <p role="alert" className="project-note">{error}</p> :
           changes.value === null ? <p className="project-note">该目录没有 Git 工作树</p> :
@@ -143,7 +156,6 @@ export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" 
 }) {
   const { projects, selectedProjectId, addProject, selectProject } = useProjectStore();
   const project = projects.find(({ id }) => id === selectedProjectId) ?? projects[0];
-  const [revision, setRevision] = useState(0);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState("");
 
@@ -156,7 +168,6 @@ export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" 
       const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
       const added = addProject(path, name, []);
       if (added) selectProject(added.id);
-      setRevision((value) => value + 1);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -182,6 +193,6 @@ export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" 
       </div>
     </header>
     {error && <p role="alert" className="project-note">无法添加目录。{error}</p>}
-    {project && <Explorer key={JSON.stringify([project.path, revision, initialTab])} path={project.path} initialTab={initialTab} />}
+    {project && <Explorer key={JSON.stringify([project.path, initialTab])} path={project.path} initialTab={initialTab} />}
   </div>;
 }
