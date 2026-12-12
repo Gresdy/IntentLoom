@@ -10,7 +10,7 @@ use tauri::State;
 
 use crate::skills::core::skill_store::{ProjectRecord, SkillRecord, SkillStore};
 use crate::skills::core::timing::should_log_first_or_slow;
-use crate::skills::core::{error::AppError, installer, project_scanner, sync_engine, tool_adapters};
+use crate::skills::core::{central_repo, error::AppError, installer, path_guard, project_scanner, sync_engine, tool_adapters};
 
 #[derive(Serialize, Default)]
 pub struct SyncHealthDto {
@@ -233,22 +233,51 @@ pub(crate) fn ensure_safe_skill_relative_path(skill_relative_path: &str) -> Resu
 }
 
 pub(crate) fn ensure_dir_within_root(path: &Path, root: &Path) -> Result<(), AppError> {
-    // First check that the lexical path (before symlink resolution) is under root.
-    // This ensures the link itself lives where expected.
-    let abs_path = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let abs_root = if root.is_absolute() {
-        root.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(root)
-    };
-    if !abs_path.starts_with(&abs_root) {
-        return Err(AppError::invalid_input("Invalid skill directory path"));
+    let invalid_path = || AppError::invalid_input("Invalid skill directory path");
+    let relative = path.strip_prefix(root).map_err(|_| invalid_path())?;
+    let parent = path.parent().filter(|_| !relative.as_os_str().is_empty()).ok_or_else(invalid_path)?;
+    if relative.components().any(|part| !matches!(part, Component::Normal(_)))
+        || !path_guard::is_path_safe(root, parent)
+    {
+        return Err(invalid_path());
+    }
+    // Mutations may move or remove the final symlink itself. Parent directories
+    // must resolve inside the workspace, including when the final path is new.
+    for ancestor in parent.ancestors().take_while(|ancestor| *ancestor != root) {
+        match ancestor.symlink_metadata() {
+            Ok(_) => {
+                ancestor.canonicalize().map_err(AppError::io)?;
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(AppError::io(error)),
+        }
     }
     Ok(())
+}
+
+pub(crate) fn read_workspace_skill_document(
+    skill_name: String,
+    skill_dir: &Path,
+    mut allowed_roots: Vec<PathBuf>,
+) -> Result<ProjectSkillDocumentDto, AppError> {
+    allowed_roots.push(central_repo::skills_dir());
+    let roots: Vec<_> = allowed_roots.iter().filter_map(|root| root.canonicalize().ok()).collect();
+    for candidate in ["SKILL.md", "skill.md", "CLAUDE.md", "README.md"] {
+        match skill_dir.join(candidate).canonicalize() {
+            Ok(file) if file.is_file() && roots.iter().any(|root| file.starts_with(root)) => {
+                return Ok(ProjectSkillDocumentDto {
+                    skill_name,
+                    filename: candidate.to_string(),
+                    content: std::fs::read_to_string(file)?,
+                });
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(AppError::io(error)),
+        }
+    }
+    Err(AppError::not_found("No document file found in skill directory"))
 }
 
 fn remove_workspace_skill_target(path: &Path) -> Result<(), AppError> {
@@ -308,12 +337,12 @@ fn set_project_skill_enabled_state(
 
     let enabled_path = skills_dir.join(skill_relative_path);
     let disabled_path = disabled_dir.join(skill_relative_path);
+    ensure_dir_within_root(&enabled_path, skills_dir)?;
+    ensure_dir_within_root(&disabled_path, disabled_dir)?;
 
     if enabled {
         if enabled_path.is_dir() {
-            ensure_dir_within_root(&enabled_path, skills_dir)?;
             if disabled_path.exists() {
-                ensure_dir_within_root(&disabled_path, disabled_dir)?;
                 remove_symlink_entry(&disabled_path)?;
                 if let Some(parent) = disabled_path.parent() {
                     cleanup_empty_dirs_up_to(parent, disabled_dir);
@@ -327,7 +356,6 @@ fn set_project_skill_enabled_state(
                 "Skill directory not found in skills-disabled",
             ));
         }
-        ensure_dir_within_root(&disabled_path, disabled_dir)?;
         if let Some(parent) = enabled_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -344,9 +372,7 @@ fn set_project_skill_enabled_state(
     }
 
     if disabled_path.is_dir() {
-        ensure_dir_within_root(&disabled_path, disabled_dir)?;
         if enabled_path.exists() {
-            ensure_dir_within_root(&enabled_path, skills_dir)?;
             remove_symlink_entry(&enabled_path)?;
         }
         return Ok(());
@@ -355,7 +381,6 @@ fn set_project_skill_enabled_state(
     if !enabled_path.is_dir() {
         return Err(AppError::not_found("Skill directory not found"));
     }
-    ensure_dir_within_root(&enabled_path, skills_dir)?;
     if let Some(parent) = disabled_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -782,42 +807,7 @@ pub async fn get_project_skill_document(
             allowed_roots.push(PathBuf::from(&record.path));
         }
 
-        let candidates = ["SKILL.md", "skill.md", "CLAUDE.md", "README.md"];
-        for candidate in &candidates {
-            let file_path = skill_dir.join(candidate);
-            if !file_path.exists() {
-                continue;
-            }
-            // For symlinks, verify the resolved target stays within an allowed root
-            if let Ok(meta) = std::fs::symlink_metadata(&file_path) {
-                if meta.file_type().is_symlink() {
-                    let resolved = match std::fs::canonicalize(&file_path) {
-                        Ok(r) => r,
-                        Err(_) => continue, // broken symlink
-                    };
-                    let in_allowed_root = allowed_roots.iter().any(|root| {
-                        std::fs::canonicalize(root)
-                            .map(|canon| resolved.starts_with(&canon))
-                            .unwrap_or(false)
-                    });
-                    if !in_allowed_root {
-                        continue;
-                    }
-                }
-            }
-            if file_path.is_file() {
-                let content = std::fs::read_to_string(&file_path)?;
-                return Ok(ProjectSkillDocumentDto {
-                    skill_name: skill_relative_path,
-                    filename: candidate.to_string(),
-                    content,
-                });
-            }
-        }
-
-        Err(AppError::not_found(
-            "No document file found in skill directory",
-        ))
+        read_workspace_skill_document(skill_relative_path, &skill_dir, allowed_roots)
     })
     .await?
 }
@@ -1308,6 +1298,26 @@ mod tests {
         fs::create_dir_all(&disabled).unwrap();
 
         ensure_distinct_linked_workspace_roots(&root, &disabled).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skills_workspace_rejects_directories_outside_the_workspace() {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("workspace");
+        let separate_dir = temp.path().join("another-directory");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&separate_dir).unwrap();
+        fs::write(separate_dir.join("SKILL.md"), "# Outside workspace").unwrap();
+        std::os::unix::fs::symlink(&separate_dir, root.join("linked")).unwrap();
+
+        assert!(super::ensure_dir_within_root(&root.join("linked/item"), &root).is_err());
+        assert!(super::ensure_dir_within_root(&root.join("new/item"), &root).is_ok());
+        // Removing the leaf link remains an in-workspace operation.
+        assert!(super::ensure_dir_within_root(&root.join("linked"), &root).is_ok());
+        assert!(super::read_workspace_skill_document(
+            "linked".into(), &root.join("linked"), vec![root.clone()],
+        ).is_err());
     }
 
     #[cfg(unix)]

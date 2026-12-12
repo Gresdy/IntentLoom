@@ -6,7 +6,7 @@ use std::sync::Arc;
 use tauri::State;
 
 use crate::skills::commands::projects::{
-    classify_sync_status, ensure_dir_within_root, ensure_safe_skill_relative_path,
+    classify_sync_status, ensure_dir_within_root, ensure_safe_skill_relative_path, read_workspace_skill_document,
     source_ref_matches_skill_path, ProjectSkillDocumentDto,
 };
 use crate::skills::core::skill_store::{SkillRecord, SkillStore, SkillTargetRecord};
@@ -177,42 +177,7 @@ pub async fn get_global_local_skill_document(
         let skill_dir = skills_root.join(&skill_relative_path);
         ensure_agent_skill_path(&skill_dir, &skills_root)?;
 
-        let allowed_roots = vec![skills_root];
-        let candidates = ["SKILL.md", "skill.md", "CLAUDE.md", "README.md"];
-        for candidate in &candidates {
-            let file_path = skill_dir.join(candidate);
-            if !file_path.exists() {
-                continue;
-            }
-            if let Ok(meta) = std::fs::symlink_metadata(&file_path) {
-                if meta.file_type().is_symlink() {
-                    let resolved = match std::fs::canonicalize(&file_path) {
-                        Ok(path) => path,
-                        Err(_) => continue,
-                    };
-                    let in_allowed_root = allowed_roots.iter().any(|root| {
-                        std::fs::canonicalize(root)
-                            .map(|canon| resolved.starts_with(&canon))
-                            .unwrap_or(false)
-                    });
-                    if !in_allowed_root {
-                        continue;
-                    }
-                }
-            }
-            if file_path.is_file() {
-                let content = std::fs::read_to_string(&file_path)?;
-                return Ok(ProjectSkillDocumentDto {
-                    skill_name: skill_relative_path,
-                    filename: candidate.to_string(),
-                    content,
-                });
-            }
-        }
-
-        Err(AppError::not_found(
-            "No document file found in skill directory",
-        ))
+        read_workspace_skill_document(skill_relative_path, &skill_dir, vec![skills_root])
     })
     .await?
 }
@@ -241,6 +206,12 @@ fn import_agent_local_skill_to_center(
     let skills_root = adapter.skills_dir();
     let source_path = PathBuf::from(&skill.path);
     ensure_agent_skill_path(&source_path, &skills_root)?;
+    let center = crate::skills::core::central_repo::skills_dir();
+    if !crate::skills::core::path_guard::is_path_safe(&skills_root, &source_path)
+        && !crate::skills::core::path_guard::is_path_safe(&center, &source_path)
+    {
+        return Err(AppError::invalid_input("Skill source is outside the allowed directories"));
+    }
 
     let all_managed = store.get_all_skills().unwrap_or_default();
     let all_targets = store.get_all_targets().unwrap_or_default();
