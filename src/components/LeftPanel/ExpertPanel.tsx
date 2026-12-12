@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useExpertsStore } from "../../stores/expertsStore";
 import { useAgencyExpertStore } from "../../stores/agencyExpertStore";
-import { open } from "@tauri-apps/plugin-dialog";
 import type { Expert } from "../../shared/types";
 import type { AgencyExpert, ExpertDepartment } from "../../shared/agencyExpert";
 import {
@@ -219,10 +218,8 @@ export function ExpertPanel(_props: Props) {
 
   // 打开目录选择器导入 agency-agents-zh
   async function handleImportDir() {
-    const selected = await open({ directory: true, multiple: false });
-    if (!selected) return;
-    await loadFromDir(selected as string);
-    setViewMode("agency-library");
+    const imported = await loadFromDir();
+    if (imported || useAgencyExpertStore.getState().error) setViewMode("agency-library");
   }
 
   // 切换选中
@@ -382,6 +379,7 @@ export function ExpertPanel(_props: Props) {
           {viewMode === "agency-library" && (
             <button
               onClick={handleImportDir}
+              disabled={agencyLoading}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-600 ilo-fg-onaccent text-xs font-medium rounded-lg hover:bg-emerald-700 transition-colors"
             >
               <Download size={14} />
@@ -729,6 +727,7 @@ export function ExpertPanel(_props: Props) {
                 </p>
                 <button
                   onClick={handleImportDir}
+              disabled={agencyLoading}
                   className="flex items-center gap-1.5 px-4 py-2 bg-emerald-600 ilo-fg-onaccent text-xs font-medium rounded-lg hover:bg-emerald-700 transition-colors"
                 >
                   <FolderOpen size={14} />

@@ -27,7 +27,7 @@ interface AgencyExpertState {
   error: string | null;
 
   // Actions
-  loadFromDir: (dirPath: string) => Promise<void>;
+  loadFromDir: () => Promise<boolean>;
   searchExperts: (query: string) => void;
   filterByDepartment: (dept: ExpertDepartment | "all") => void;
   getExpert: (id: string) => AgencyExpert | undefined;
@@ -64,13 +64,14 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
       error: null,
 
       // ─── 从目录加载专家 MD 文件 ───
-      loadFromDir: async (dirPath: string) => {
+      loadFromDir: async () => {
         set({ loading: true, error: null });
         try {
           // 调用 Tauri 后端扫描目录中的 .md 文件
           const result = await invoke<{
             files: { path: string; content: string }[];
-          }>("scan_expert_files", { dirPath });
+          } | null>("scan_expert_files");
+          if (!result) return false;
 
           const experts: AgencyExpert[] = result.files
             .map((f) => parseExpertMarkdown(f.content, f.path))
@@ -96,9 +97,13 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
             return expert;
           });
 
-          set({ experts: merged, loading: false });
+          set({ experts: merged });
+          return true;
         } catch (e) {
-          set({ error: String(e), loading: false });
+          set({ error: String(e) });
+          return false;
+        } finally {
+          set({ loading: false });
         }
       },
 

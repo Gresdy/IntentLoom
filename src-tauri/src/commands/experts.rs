@@ -227,25 +227,28 @@ pub struct ScanResult {
 }
 
 #[command]
-pub async fn scan_expert_files(dir_path: String) -> Result<ScanResult, String> {
+pub async fn scan_expert_files(app: tauri::AppHandle) -> Result<Option<ScanResult>, String> {
+    let Some(dir_path) = crate::cc_switch::commands::config::cc_switch_pick_directory(app, None).await? else {
+        return Ok(None);
+    };
     tauri::async_runtime::spawn_blocking(move || {
-    let mut files = Vec::new();
-    let path = Path::new(&dir_path);
-    if !path.is_dir() {
-        return Err(format!("Not a directory: {dir_path}"));
-    }
-    for entry in WalkDir::new(path).max_depth(3).into_iter().flatten() {
-        let p = entry.path();
-        if p.is_file() && p.extension().map(|e| e == "md").unwrap_or(false) {
-            if let Ok(content) = std::fs::read_to_string(p) {
-                files.push(ScannedFile {
-                    path: p.to_string_lossy().to_string(),
-                    content,
-                });
+        let path = Path::new(&dir_path);
+        if !path.is_dir() {
+            return Err(format!("Not a directory: {dir_path}"));
+        }
+        let mut files = Vec::new();
+        for entry in WalkDir::new(&path).max_depth(3).follow_links(false).into_iter().flatten() {
+            let file = entry.path();
+            if entry.file_type().is_file() && file.extension().is_some_and(|ext| ext == "md") {
+                if let Ok(content) = std::fs::read_to_string(file) {
+                    files.push(ScannedFile {
+                        path: file.to_string_lossy().into_owned(),
+                        content,
+                    });
+                }
             }
         }
-    }
-    Ok(ScanResult { files })
+        Ok(Some(ScanResult { files }))
     })
     .await
     .map_err(|e| format!("join error: {e}"))?
