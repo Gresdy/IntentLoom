@@ -6,11 +6,16 @@ export function MemoryAgentSelect({
   value,
   onChange,
   agents,
+  counts,
 }: {
   value: string;
   onChange: (agent: string) => void;
   agents: Record<string, string>;
+  counts?: ReadonlyMap<string, number>;
 }) {
+  const countFor = (id: string) => id === "all"
+    ? Array.from(counts?.values() ?? []).reduce((sum, count) => sum + count, 0)
+    : counts?.get(id) ?? 0;
   const options = [["all", "全部 Agent"], ...Object.entries(agents)];
   return <Select.Root value={value || "all"} onValueChange={(id) => onChange(id === "all" ? "" : id)}>
     <Select.Trigger className="memory-agent-trigger" aria-label="筛选 Agent">
@@ -23,7 +28,7 @@ export function MemoryAgentSelect({
           {options.map(([id, label]) => {
             const Icon = id === "all" ? Layers3 : AGENT_TAB_ICON[id as keyof typeof AGENT_TAB_ICON] ?? Bot;
             return <Select.Item key={id} value={id} className="memory-agent-option" textValue={label}>
-              <Select.ItemText><span className="memory-agent-label"><Icon size={16} /><span>{label}</span></span></Select.ItemText>
+              <Select.ItemText><span className="memory-agent-label"><Icon size={16} /><span>{label}</span>{counts && <span className="memory-agent-count">{countFor(id)}</span>}</span></Select.ItemText>
               <Select.ItemIndicator className="memory-agent-check"><Check size={15} /></Select.ItemIndicator>
             </Select.Item>;
           })}

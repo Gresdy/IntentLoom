@@ -93,6 +93,10 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
   }, [selected, revision]);
 
   const items = kind === "sessions" ? sessionList : fileList;
+  const counts = items.value?.reduce((result, source) => {
+    result.set(source.agent, (result.get(source.agent) ?? 0) + 1);
+    return result;
+  }, new Map<string, number>());
   const query = search.trim().toLowerCase();
   const filtered = (items.value ?? []).filter((source) =>
     (!agent || source.agent === agent) &&
@@ -124,9 +128,9 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
       </div>
       <div className="memory-source-filters">
         <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
-        <MemoryAgentSelect value={agent} onChange={(value) => { setAgent(value); setPage(1); }} agents={agentNames} />
+        <MemoryAgentSelect value={agent} onChange={(value) => { setAgent(value); setPage(1); }} agents={agentNames} counts={counts} />
       </div>
-      {items.value && <p className="memory-list-count">{filtered.length} {kind === "files" ? "个文件" : "条会话"}</p>}
+      {items.value && <p className="memory-list-count">{filtered.length} {kind === "files" ? "个文件" : "条会话"}{query && ` · 共 ${agent ? counts?.get(agent) ?? 0 : items.value.length} 条来源`}</p>}
       {items.error ? <p role="alert">{items.error}</p> : !items.value ? <p role="status">正在读取本机来源…</p> :
         !filtered.length ? <p>没有匹配的来源</p> : <ul>
           {filtered.slice(0, page * PAGE_SIZE).map((source) => <li key={source.id}>

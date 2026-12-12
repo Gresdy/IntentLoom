@@ -199,3 +199,15 @@
 .memory-agent-option[data-state="checked"] { background: color-mix(in srgb, var(--accent) 13%, var(--bg-elev)); color: var(--accent); }
 .memory-agent-label { display: inline-flex; align-items: center; gap: 8px; }
 .memory-agent-label svg, .memory-agent-check { flex: none; }
+
+.memory-agent-label { flex: 1; min-width: 0; }
+.memory-agent-count {
+  margin-inline-start: auto;
+  padding-inline: 5px;
+  border-radius: 4px;
+  background: var(--bg-soft);
+  color: var(--fg-dim);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.65;
+}
