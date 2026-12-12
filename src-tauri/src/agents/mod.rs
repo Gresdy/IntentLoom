@@ -638,6 +638,12 @@ fn user_local_bin_dirs() -> Vec<PathBuf> {
 /// "we looked everywhere we know to look; give up". The caller
 /// (adapters, list_agents, spawn) treats both the same.
 pub fn resolve_binary(bin: &str) -> Option<String> {
+    let candidate = Path::new(bin);
+    if candidate.is_absolute() {
+        return (candidate.is_file() && is_executable(candidate))
+            .then(|| bin.to_owned());
+    }
+
     let path = std::env::var("PATH").unwrap_or_default();
     let sep = if cfg!(windows) { ';' } else { ':' };
     for dir in path.split(sep) {
@@ -1005,28 +1011,15 @@ mod tests {
         assert!(which("definitely-not-a-real-binary-xyz").is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn which_skips_non_executable_file() {
-        // Write a real file to a temp dir with no exec bit set and
-        // put that dir on PATH. `which` must NOT return it, because
-        // spawning it would fail with EACCES at the call site.
-        let dir = tempdir_unique("which_nox");
-        let path = dir.join("nobyte");
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nobyte");
         std::fs::write(&path, b"#!/bin/sh\necho nope\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        }
-        let prev = std::env::var("PATH").unwrap_or_default();
-        // SAFETY: test-only mutation of PATH; restored at the end of
-        // the test. The test is single-threaded at this point.
-        unsafe { std::env::set_var("PATH", dir.to_str().unwrap()) };
-        assert!(
-            which("nobyte").is_none(),
-            "which() returned a non-executable file as available"
-        );
-        unsafe { std::env::set_var("PATH", &prev) };
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(which(path.to_str().unwrap()).is_none());
     }
 
     fn tempdir_unique(tag: &str) -> std::path::PathBuf {
@@ -1287,18 +1280,10 @@ mod probe_tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod health_check_tests {
-    //! Unit tests for [`health_check_default`] and the trait
-    //! [`AgentAdapter::health_check`] default impl. The strategy is
-    //! the same one the existing `which` / `probe_version` tests
-    //! use: drop a real shell script into a temp dir, prepend that
-    //! dir to `$PATH`, and assert the probe returns the expected
-    //! HealthCheck.
-    //!
-    //! We don't depend on any particular CLI being installed on
-    //! the test machine — every test writes its own stub binary
-    //! so the suite is reproducible in CI.
+    //! Probe absolute paths to test real executable stubs without changing
+    //! the process-wide environment shared by other tests.
 
     use super::*;
     use std::io::Write;
@@ -1321,18 +1306,6 @@ mod health_check_tests {
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         path
-    }
-
-    fn with_path(dir: &std::path::Path, f: impl FnOnce()) {
-        let prev = std::env::var("PATH").unwrap_or_default();
-        let sep = if cfg!(windows) { ';' } else { ':' };
-        let next = format!("{}{sep}{}", dir.to_str().unwrap(), prev);
-        // SAFETY: test-only PATH mutation. The test is single-threaded
-        // at the point of mutation, and we restore the previous
-        // value in the cleanup arm.
-        unsafe { std::env::set_var("PATH", &next) };
-        f();
-        unsafe { std::env::set_var("PATH", &prev) };
     }
 
     #[test]
@@ -1360,21 +1333,18 @@ mod health_check_tests {
         // the clean exit 0 as a successful handshake, populate
         // the resolved path, and report a non-zero latency.
         let stub = tempdir_with_stub("ok-cli", "#!/bin/sh\necho 1.0.0\n");
-        let dir = stub.parent().unwrap();
-        with_path(dir, || {
-            let result = health_check_default("ok-cli", || Some("1.0.0".into()));
-            assert!(result.available, "ok binary must be available, error={:?}", result.error);
-            assert!(result.path.is_some(), "resolved path must be populated");
-            assert!(result.path.as_deref().unwrap().ends_with("ok-cli"));
-            assert_eq!(result.version.as_deref(), Some("1.0.0"));
-            assert!(result.error.is_none(), "no error on success path, got {:?}", result.error);
-            // Latency is real wall-clock, so we only assert a
-            // generous lower bound — anything ≥ 0 is valid.
-            // The upper bound is the worker timeout + slack
-            // (~7s) to catch a regression that lets the
-            // worker thread run forever.
-            assert!(result.latency_ms < 7_000, "latency exceeded probe budget: {}", result.latency_ms);
-        });
+        let result = health_check_default(stub.to_str().unwrap(), || Some("1.0.0".into()));
+        assert!(result.available, "ok binary must be available, error={:?}", result.error);
+        assert!(result.path.is_some(), "resolved path must be populated");
+        assert!(result.path.as_deref().unwrap().ends_with("ok-cli"));
+        assert_eq!(result.version.as_deref(), Some("1.0.0"));
+        assert!(result.error.is_none(), "no error on success path, got {:?}", result.error);
+        // Latency is real wall-clock, so we only assert a
+        // generous lower bound — anything ≥ 0 is valid.
+        // The upper bound is the worker timeout + slack
+        // (~7s) to catch a regression that lets the
+        // worker thread run forever.
+        assert!(result.latency_ms < 7_000, "latency exceeded probe budget: {}", result.latency_ms);
     }
 
     #[test]
@@ -1384,15 +1354,12 @@ mod health_check_tests {
         // carrying the exit code so the UI can show
         // "exited with 1" in the chip.
         let stub = tempdir_with_stub("bad-cli", "#!/bin/sh\nexit 1\n");
-        let dir = stub.parent().unwrap();
-        with_path(dir, || {
-            let result = health_check_default("bad-cli", || None);
-            assert!(!result.available, "exiting-non-zero binary must be unavailable");
-            assert!(result.path.is_some(), "path is still resolved even on a non-zero exit");
-            assert!(result.version.is_none(), "version must NOT be populated on failure");
-            let err = result.error.expect("error must be populated on failure");
-            assert!(err.contains("1"), "error should mention the exit code, got: {err}");
-        });
+        let result = health_check_default(stub.to_str().unwrap(), || None);
+        assert!(!result.available, "exiting-non-zero binary must be unavailable");
+        assert!(result.path.is_some(), "path is still resolved even on a non-zero exit");
+        assert!(result.version.is_none(), "version must NOT be populated on failure");
+        let err = result.error.expect("error must be populated on failure");
+        assert!(err.contains("1"), "error should mention the exit code, got: {err}");
     }
 
     #[test]
@@ -1403,17 +1370,14 @@ mod health_check_tests {
         // expensive closure (e.g. one that re-runs the
         // version probe) and rely on short-circuiting.
         let stub = tempdir_with_stub("bad-cli-2", "#!/bin/sh\nexit 2\n");
-        let dir = stub.parent().unwrap();
-        with_path(dir, || {
-            use std::sync::atomic::AtomicBool;
-            let called = AtomicBool::new(false);
-            let result = health_check_default("bad-cli-2", || {
-                called.store(true, Ordering::SeqCst);
-                Some("should-not-appear".into())
-            });
-            assert!(!result.available);
-            assert!(!called.load(Ordering::SeqCst), "version callback must not run on failure");
-            assert!(result.version.is_none());
+        use std::sync::atomic::AtomicBool;
+        let called = AtomicBool::new(false);
+        let result = health_check_default(stub.to_str().unwrap(), || {
+            called.store(true, Ordering::SeqCst);
+            Some("should-not-appear".into())
         });
+        assert!(!result.available);
+        assert!(!called.load(Ordering::SeqCst), "version callback must not run on failure");
+        assert!(result.version.is_none());
     }
 }
