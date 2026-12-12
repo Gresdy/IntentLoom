@@ -201,11 +201,11 @@ export function Transcript({ items, onPrompt, onNewChat, onPickWorkspace, onSeed
     scrollToBottom("smooth");
   };
 
-  if (items.length === 0) {
   const agents: AgentInfo[] = useAgentStore((s) => s.agents);
-  const ready = agents.filter((a) => a.available).length;
-  const totalKnown = agents.length;
-  const registryLoaded = totalKnown > 0;
+  if (items.length === 0) {
+    const ready = agents.filter((a) => a.available).length;
+    const totalKnown = agents.length;
+    const registryLoaded = totalKnown > 0;
     const allClis = [
       { id: "claude",   label: "Claude Code" },
       { id: "codex",    label: "Codex" },
