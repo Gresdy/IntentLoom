@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use regex::Regex;
+use std::{io::Read, path::Path};
 use std::sync::LazyLock;
 use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
@@ -20,6 +21,15 @@ const ALLOWED_FILES: &[&str] = &[
     "BOOTSTRAP.md",
     "BOOT.md",
 ];
+
+const MAX_MEMORY_SEARCH_BYTES: u64 = 1024 * 1024;
+const MAX_MEMORY_PREVIEW_BYTES: u64 = 1024;
+
+fn read_memory_prefix(path: &Path, limit: u64) -> std::io::Result<String> {
+    let mut buffer = Vec::new();
+    std::fs::File::open(path)?.take(limit).read_to_end(&mut buffer)?;
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
 
 fn validate_filename(filename: &str) -> Result<(), String> {
     if !ALLOWED_FILES.contains(&filename) {
@@ -60,95 +70,107 @@ pub struct DailyMemoryFileInfo {
 /// List all daily memory files under `workspace/memory/`.
 #[tauri::command]
 pub async fn cc_switch_list_daily_memory_files() -> Result<Vec<DailyMemoryFileInfo>, String> {
-    let memory_dir = get_openclaw_dir().join("workspace").join("memory");
+    tauri::async_runtime::spawn_blocking(move || {
+        let memory_dir = get_openclaw_dir().join("workspace").join("memory");
 
-    if !memory_dir.exists() {
-        return Ok(Vec::new());
-    }
-
-    let mut files: Vec<DailyMemoryFileInfo> = Vec::new();
-
-    let entries = std::fs::read_dir(&memory_dir)
-        .map_err(|e| format!("Failed to read memory directory: {e}"))?;
-
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".md") {
-            continue;
+        if !memory_dir.exists() {
+            return Ok(Vec::new());
         }
 
-        let meta = match entry.metadata() {
-            Ok(m) => m,
-            Err(_) => continue,
-        };
-        if !meta.is_file() {
-            continue;
+        let mut files: Vec<DailyMemoryFileInfo> = Vec::new();
+
+        let entries = std::fs::read_dir(&memory_dir)
+            .map_err(|e| format!("Failed to read memory directory: {e}"))?;
+
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".md") {
+                continue;
+            }
+
+            let meta = match entry.metadata() {
+                Ok(m) => m,
+                Err(_) => continue,
+            };
+            if !meta.is_file() {
+                continue;
+            }
+
+            let date = name.trim_end_matches(".md").to_string();
+
+            let size_bytes = meta.len();
+            let modified_at = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+
+            let preview = read_memory_prefix(&entry.path(), MAX_MEMORY_PREVIEW_BYTES)
+                .unwrap_or_default()
+                .chars()
+                .take(200)
+                .collect::<String>();
+
+            files.push(DailyMemoryFileInfo {
+                filename: name,
+                date,
+                size_bytes,
+                modified_at,
+                preview,
+            });
         }
 
-        let date = name.trim_end_matches(".md").to_string();
+        // Sort by filename descending (newest date first, YYYY-MM-DD.md)
+        files.sort_by(|a, b| b.filename.cmp(&a.filename));
 
-        let size_bytes = meta.len();
-        let modified_at = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
-
-        let preview = std::fs::read_to_string(entry.path())
-            .unwrap_or_default()
-            .chars()
-            .take(200)
-            .collect::<String>();
-
-        files.push(DailyMemoryFileInfo {
-            filename: name,
-            date,
-            size_bytes,
-            modified_at,
-            preview,
-        });
-    }
-
-    // Sort by filename descending (newest date first, YYYY-MM-DD.md)
-    files.sort_by(|a, b| b.filename.cmp(&a.filename));
-
-    Ok(files)
+        Ok(files)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Read a daily memory file.
 #[tauri::command]
 pub async fn cc_switch_read_daily_memory_file(filename: String) -> Result<Option<String>, String> {
-    validate_daily_memory_filename(&filename)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_daily_memory_filename(&filename)?;
 
-    let path = get_openclaw_dir()
-        .join("workspace")
-        .join("memory")
-        .join(&filename);
+        let path = get_openclaw_dir()
+            .join("workspace")
+            .join("memory")
+            .join(&filename);
 
-    if !path.exists() {
-        return Ok(None);
-    }
+        if !path.exists() {
+            return Ok(None);
+        }
 
-    std::fs::read_to_string(&path)
-        .map(Some)
-        .map_err(|e| format!("Failed to read daily memory file {filename}: {e}"))
+        std::fs::read_to_string(&path)
+            .map(Some)
+            .map_err(|e| format!("Failed to read daily memory file {filename}: {e}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Write a daily memory file (atomic write).
 #[tauri::command]
 pub async fn cc_switch_write_daily_memory_file(filename: String, content: String) -> Result<(), String> {
-    validate_daily_memory_filename(&filename)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_daily_memory_filename(&filename)?;
 
-    let memory_dir = get_openclaw_dir().join("workspace").join("memory");
+        let memory_dir = get_openclaw_dir().join("workspace").join("memory");
 
-    std::fs::create_dir_all(&memory_dir)
-        .map_err(|e| format!("Failed to create memory directory: {e}"))?;
+        std::fs::create_dir_all(&memory_dir)
+            .map_err(|e| format!("Failed to create memory directory: {e}"))?;
 
-    let path = memory_dir.join(&filename);
+        let path = memory_dir.join(&filename);
 
-    write_text_file(&path, &content)
-        .map_err(|e| format!("Failed to write daily memory file {filename}: {e}"))
+        write_text_file(&path, &content)
+            .map_err(|e| format!("Failed to write daily memory file {filename}: {e}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Find the largest index `<= i` that is a valid UTF-8 char boundary.
@@ -175,6 +197,27 @@ fn ceil_char_boundary(s: &str, mut i: usize) -> usize {
     i
 }
 
+fn memory_snippet(content: &str, folded_match: Option<usize>) -> String {
+    let center = folded_match.map_or(0, |offset| {
+        let mut folded_end = 0;
+        content.char_indices().find_map(|(index, character)| {
+            folded_end += character.to_lowercase().map(char::len_utf8).sum::<usize>();
+            (folded_end > offset).then_some(index)
+        }).unwrap_or(0)
+    });
+    let start = floor_char_boundary(content, center.saturating_sub(50));
+    let end = ceil_char_boundary(content, (start + 120).min(content.len()));
+    let mut snippet = String::new();
+    if start > 0 {
+        snippet.push_str("...");
+    }
+    snippet.push_str(&content[start..end]);
+    if end < content.len() {
+        snippet.push_str("...");
+    }
+    snippet
+}
+
 /// Search result for daily memory full-text search.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -196,112 +239,93 @@ pub struct DailyMemorySearchResult {
 pub async fn cc_switch_search_daily_memory_files(
     query: String,
 ) -> Result<Vec<DailyMemorySearchResult>, String> {
-    let memory_dir = get_openclaw_dir().join("workspace").join("memory");
+    tauri::async_runtime::spawn_blocking(move || {
+        let memory_dir = get_openclaw_dir().join("workspace").join("memory");
 
-    if !memory_dir.exists() || query.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let query_lower = query.to_lowercase();
-    let mut results: Vec<DailyMemorySearchResult> = Vec::new();
-
-    let entries = std::fs::read_dir(&memory_dir)
-        .map_err(|e| format!("Failed to read memory directory: {e}"))?;
-
-    for entry in entries.flatten() {
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.ends_with(".md") {
-            continue;
-        }
-        let meta = match entry.metadata() {
-            Ok(m) if m.is_file() => m,
-            _ => continue,
-        };
-
-        let date = name.trim_end_matches(".md").to_string();
-        let content = std::fs::read_to_string(entry.path()).unwrap_or_default();
-        let content_lower = content.to_lowercase();
-
-        // Count matches in content
-        let content_matches: Vec<usize> = content_lower
-            .match_indices(&query_lower)
-            .map(|(i, _)| i)
-            .collect();
-
-        // Also check date field
-        let date_matches = date.to_lowercase().contains(&query_lower);
-
-        if content_matches.is_empty() && !date_matches {
-            continue;
+        if !memory_dir.exists() || query.is_empty() {
+            return Ok(Vec::new());
         }
 
-        // Build snippet around first content match (~120 chars of context)
-        let snippet = if let Some(&first_pos) = content_matches.first() {
-            let start = if first_pos > 50 {
-                floor_char_boundary(&content, first_pos - 50)
-            } else {
-                0
+        let query_lower: String = query.chars().flat_map(char::to_lowercase).collect();
+        let mut results: Vec<DailyMemorySearchResult> = Vec::new();
+
+        let entries = std::fs::read_dir(&memory_dir)
+            .map_err(|e| format!("Failed to read memory directory: {e}"))?;
+
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.ends_with(".md") {
+                continue;
+            }
+            let meta = match entry.metadata() {
+                Ok(m) if m.is_file() => m,
+                _ => continue,
             };
-            let end = ceil_char_boundary(&content, (first_pos + 70).min(content.len()));
-            let mut s = String::new();
-            if start > 0 {
-                s.push_str("...");
+
+            let date = name.trim_end_matches(".md").to_string();
+            let content = match read_memory_prefix(&entry.path(), MAX_MEMORY_SEARCH_BYTES) {
+                Ok(content) => content,
+                Err(error) => {
+                    log::warn!("Unable to read daily memory file {name}: {error}");
+                    continue;
+                }
+            };
+            let content_lower: String = content.chars().flat_map(char::to_lowercase).collect();
+            let mut matches = content_lower.match_indices(&query_lower);
+            let first_match = matches.next().map(|(index, _)| index);
+            let match_count = usize::from(first_match.is_some()) + matches.count();
+            if first_match.is_none() && !date.contains(&query_lower) {
+                continue;
             }
-            s.push_str(&content[start..end]);
-            if end < content.len() {
-                s.push_str("...");
-            }
-            s
-        } else {
-            // Date-only match — use beginning of file as preview
-            let end = ceil_char_boundary(&content, 120.min(content.len()));
-            let mut s = content[..end].to_string();
-            if end < content.len() {
-                s.push_str("...");
-            }
-            s
-        };
 
-        let size_bytes = meta.len();
-        let modified_at = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
+            let snippet = memory_snippet(&content, first_match);
+            let size_bytes = meta.len();
+            let modified_at = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
 
-        results.push(DailyMemorySearchResult {
-            filename: name,
-            date,
-            size_bytes,
-            modified_at,
-            snippet,
-            match_count: content_matches.len(),
-        });
-    }
+            results.push(DailyMemorySearchResult {
+                filename: name,
+                date,
+                size_bytes,
+                modified_at,
+                snippet,
+                match_count,
+            });
+        }
 
-    // Sort by filename descending (newest date first)
-    results.sort_by(|a, b| b.filename.cmp(&a.filename));
+        // Sort by filename descending (newest date first)
+        results.sort_by(|a, b| b.filename.cmp(&a.filename));
 
-    Ok(results)
+        Ok(results)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Delete a daily memory file (idempotent).
 #[tauri::command]
 pub async fn cc_switch_delete_daily_memory_file(filename: String) -> Result<(), String> {
-    validate_daily_memory_filename(&filename)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_daily_memory_filename(&filename)?;
 
-    let path = get_openclaw_dir()
-        .join("workspace")
-        .join("memory")
-        .join(&filename);
+        let path = get_openclaw_dir()
+            .join("workspace")
+            .join("memory")
+            .join(&filename);
 
-    if path.exists() {
-        std::fs::remove_file(&path)
-            .map_err(|e| format!("Failed to delete daily memory file {filename}: {e}"))?;
-    }
+        if path.exists() {
+            std::fs::remove_file(&path)
+                .map_err(|e| format!("Failed to delete daily memory file {filename}: {e}"))?;
+        }
 
-    Ok(())
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 // --- Workspace file commands ---
@@ -310,35 +334,43 @@ pub async fn cc_switch_delete_daily_memory_file(filename: String) -> Result<(), 
 /// Returns None if the file does not exist.
 #[tauri::command]
 pub async fn cc_switch_read_workspace_file(filename: String) -> Result<Option<String>, String> {
-    validate_filename(&filename)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_filename(&filename)?;
 
-    let path = get_openclaw_dir().join("workspace").join(&filename);
+        let path = get_openclaw_dir().join("workspace").join(&filename);
 
-    if !path.exists() {
-        return Ok(None);
-    }
+        if !path.exists() {
+            return Ok(None);
+        }
 
-    std::fs::read_to_string(&path)
-        .map(Some)
-        .map_err(|e| format!("Failed to read workspace file {filename}: {e}"))
+        std::fs::read_to_string(&path)
+            .map(Some)
+            .map_err(|e| format!("Failed to read workspace file {filename}: {e}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Write content to an OpenClaw workspace file (atomic write).
 /// Creates the workspace directory if it does not exist.
 #[tauri::command]
 pub async fn cc_switch_write_workspace_file(filename: String, content: String) -> Result<(), String> {
-    validate_filename(&filename)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        validate_filename(&filename)?;
 
-    let workspace_dir = get_openclaw_dir().join("workspace");
+        let workspace_dir = get_openclaw_dir().join("workspace");
 
-    // Ensure workspace directory exists
-    std::fs::create_dir_all(&workspace_dir)
-        .map_err(|e| format!("Failed to create workspace directory: {e}"))?;
+        // Ensure workspace directory exists
+        std::fs::create_dir_all(&workspace_dir)
+            .map_err(|e| format!("Failed to create workspace directory: {e}"))?;
 
-    let path = workspace_dir.join(&filename);
+        let path = workspace_dir.join(&filename);
 
-    write_text_file(&path, &content)
-        .map_err(|e| format!("Failed to write workspace file {filename}: {e}"))
+        write_text_file(&path, &content)
+            .map_err(|e| format!("Failed to write workspace file {filename}: {e}"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 /// Open the workspace or memory directory in the system file manager.
@@ -346,19 +378,37 @@ pub async fn cc_switch_write_workspace_file(filename: String, content: String) -
 ///           "memory" opens `~/.openclaw/workspace/memory/`.
 #[tauri::command]
 pub async fn cc_switch_open_workspace_directory(handle: AppHandle, subdir: String) -> Result<bool, String> {
-    let dir = match subdir.as_str() {
-        "memory" => get_openclaw_dir().join("workspace").join("memory"),
-        _ => get_openclaw_dir().join("workspace"),
-    };
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = match subdir.as_str() {
+            "memory" => get_openclaw_dir().join("workspace").join("memory"),
+            _ => get_openclaw_dir().join("workspace"),
+        };
 
-    if !dir.exists() {
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create directory: {e}"))?;
-    }
+        if !dir.exists() {
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create directory: {e}"))?;
+        }
 
-    handle
-        .opener()
-        .open_path(dir.to_string_lossy().to_string(), None::<String>)
-        .map_err(|e| format!("Failed to open directory: {e}"))?;
+        handle
+            .opener()
+            .open_path(dir.to_string_lossy().to_string(), None::<String>)
+            .map_err(|e| format!("Failed to open directory: {e}"))?;
 
-    Ok(true)
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+#[test]
+fn memory_search_reads_only_the_configured_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("2026-12-13.md");
+    let mut contents = vec![b'a'; MAX_MEMORY_SEARCH_BYTES as usize];
+    contents.extend_from_slice(b"outside the search window");
+    std::fs::write(&path, contents).unwrap();
+
+    let contents = read_memory_prefix(&path, MAX_MEMORY_SEARCH_BYTES).unwrap();
+    assert_eq!(contents.len(), MAX_MEMORY_SEARCH_BYTES as usize);
+    assert!(!contents.contains("outside the search window"));
 }
