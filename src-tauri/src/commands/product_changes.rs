@@ -91,7 +91,7 @@ pub async fn record_product_change(
     summary: Option<String>,
 ) -> Result<i64, String> {
     let now = chrono::Utc::now().timestamp_millis();
-    let conn = get_connection();
+    let conn = get_connection()?;
     conn.execute(
         "INSERT INTO product_changes (conversation_id, agent_id, kind, path, summary, created_at) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -116,7 +116,7 @@ pub async fn record_product_changes_batch(
         return Ok(0);
     }
     let now = chrono::Utc::now().timestamp_millis();
-    let mut conn = get_connection();
+    let mut conn = get_connection()?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     {
         let mut stmt = tx
@@ -163,7 +163,7 @@ pub async fn list_product_changes(
     sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ?");
     binds.push(Box::new(limit));
 
-    let conn = get_connection();
+    let conn = get_connection()?;
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let bind_refs: Vec<&dyn rusqlite::ToSql> = binds.iter().map(|b| b.as_ref()).collect();
     let rows = stmt
@@ -194,7 +194,7 @@ pub async fn list_product_changes(
 pub async fn list_product_changes_aggregate(
     conversation_id: Option<String>,
 ) -> Result<ProductChangeAggregate, String> {
-    let conn = get_connection();
+    let conn = get_connection()?;
     let mut agg = ProductChangeAggregate::default();
 
     let (by_kind_sql, by_kind_bind): (String, Vec<Box<dyn rusqlite::ToSql>>) =

@@ -14,15 +14,18 @@ pub struct FileNode {
 fn canonical_project_path(path: &Path) -> Result<PathBuf, String> {
     let canonical =
         std::fs::canonicalize(path).map_err(|error| format!("Failed to resolve path: {error}"))?;
-    let conn = crate::db::get_connection();
-    let mut statement = conn
-        .prepare("SELECT path FROM projects")
-        .map_err(|error| error.to_string())?;
-    let roots = statement
-        .query_map([], |row| row.get::<_, String>(0))
-        .map_err(|error| error.to_string())?;
+    let roots = {
+        let conn = crate::db::get_connection()?;
+        let mut statement = conn
+            .prepare("SELECT path FROM projects")
+            .map_err(|error| error.to_string())?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))
+            .map_err(|error| error.to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|error| error.to_string())?
+    };
 
-    for root in roots.flatten() {
+    for root in roots {
         let Ok(canonical_root) = std::fs::canonicalize(root) else {
             continue;
         };
@@ -54,7 +57,7 @@ pub async fn pick_project_directory(
             .file_name()
             .and_then(|name| name.to_str())
             .unwrap_or(path);
-        crate::db::get_connection()
+        crate::db::get_connection()?
             .execute(
                 "INSERT OR IGNORE INTO projects (name, path) VALUES (?1, ?2)",
                 (name, path),

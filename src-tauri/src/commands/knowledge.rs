@@ -135,7 +135,7 @@ fn row_to_document(row: &rusqlite::Row) -> rusqlite::Result<KbDocument> {
 
 async fn fetch_kb(id: String) -> Result<KnowledgeBase, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         fetch_kb_with_conn(&conn, &id)
     })
     .await
@@ -172,7 +172,7 @@ fn fetch_document_with_conn(conn: &Connection, id: &str) -> Result<KbDocument, S
 #[command]
 pub async fn list_knowledge_bases() -> Result<Vec<KnowledgeBase>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let mut stmt = conn
             .prepare(
                 "SELECT k.id, k.name, k.description, k.provider, k.api_base, k.api_key, k.embed_model, \
@@ -205,7 +205,7 @@ pub async fn create_knowledge_base(
 ) -> Result<KnowledgeBase, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let id = format!("kb-{}", Uuid::new_v4());
-        let conn = get_connection();
+        let conn = get_connection()?;
         let encrypted_api_key = crate::db::encrypt_secret(&api_key.unwrap_or_default())?;
         conn.execute(
             "INSERT INTO knowledge_bases (id, name, description, provider, api_base, api_key, \
@@ -246,7 +246,7 @@ pub async fn update_knowledge_base(
 ) -> Result<KnowledgeBase, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let api_key = api_key.as_deref().map(crate::db::encrypt_secret).transpose()?;
-        let mut conn = get_connection();
+        let mut conn = get_connection()?;
         let tx = conn.transaction().map_err(|error| error.to_string())?;
         let changed = tx.execute(
             "UPDATE knowledge_bases SET
@@ -273,7 +273,7 @@ pub async fn update_knowledge_base(
 #[command]
 pub async fn delete_knowledge_base(id: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let n = conn
             .execute("DELETE FROM knowledge_bases WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
@@ -506,7 +506,7 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 #[command]
 pub async fn list_kb_documents(kb_id: String) -> Result<Vec<KbDocument>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, kb_id, name, source_path, mime_type, size_bytes, char_count, \
@@ -526,7 +526,7 @@ pub async fn list_kb_documents(kb_id: String) -> Result<Vec<KbDocument>, String>
 #[command]
 pub async fn delete_kb_document(doc_id: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let n = conn
             .execute("DELETE FROM kb_documents WHERE id = ?1", params![doc_id])
             .map_err(|e| e.to_string())?;
@@ -544,7 +544,7 @@ fn mark_failed_doc(
     size_bytes: i64,
     err: &str,
 ) -> Result<(), String> {
-    let conn = get_connection();
+    let conn = get_connection()?;
     conn.execute(
         "INSERT INTO kb_documents (id, kb_id, name, source_path, mime_type, size_bytes, status, error) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'failed', ?7)",
@@ -558,7 +558,7 @@ fn mark_failed_doc(
 }
 
 fn fail_ingestion(doc_id: &str, problem: &str) -> Result<(), String> {
-    let mut conn = get_connection();
+    let mut conn = get_connection()?;
     let tx = conn.transaction().map_err(|error| error.to_string())?;
     tx.execute("DELETE FROM kb_chunks WHERE doc_id = ?1", params![doc_id])
         .map_err(|error| error.to_string())?;
@@ -631,7 +631,7 @@ fn prepare_document(kb: &KnowledgeBase, path: &Path, doc_id: &str) -> Result<Vec
     let chunks = split_text_into_chunks(
         &text, kb.chunk_size.max(50) as usize, kb.chunk_overlap.max(0) as usize,
     );
-    let conn = get_connection();
+    let conn = get_connection()?;
     conn.execute(
         "INSERT INTO kb_documents (id, kb_id, name, source_path, mime_type, size_bytes, char_count, status)          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'ingesting')",
         params![doc_id, kb.id, name, source_path, mime, size_bytes, char_count],
@@ -685,7 +685,7 @@ async fn write_document_chunks(
         let doc_id = doc_id.to_string();
         let size = batch.len() as i32;
         tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-            let mut conn = get_connection();
+            let mut conn = get_connection()?;
             let tx = conn.transaction().map_err(|error| error.to_string())?;
             for (index, (chunk, vector)) in batch.into_iter().zip(vectors).enumerate() {
                 let id = format!("chk-{}", Uuid::new_v4());
@@ -704,7 +704,7 @@ async fn write_document_chunks(
     let kb_id = kb.id.clone();
     let doc_id = doc_id.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut conn = get_connection();
+        let mut conn = get_connection()?;
         let tx = conn.transaction().map_err(|error| error.to_string())?;
         tx.execute(
             "UPDATE kb_documents SET status = 'ready', chunk_count = ?1 WHERE id = ?2",
@@ -751,7 +751,7 @@ pub async fn kb_search(
         .ok_or_else(|| "embedding returned empty".to_string())?;
 
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let mut stmt = conn
             .prepare(
                 "SELECT c.id, c.doc_id, c.content, c.ord, c.embedding, d.name \

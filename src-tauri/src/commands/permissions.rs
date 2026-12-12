@@ -23,7 +23,7 @@ pub struct PendingPermission {
 #[command]
 pub async fn approve_permission(id: String, remember: Option<bool>) -> Result<PermissionDecision, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         conn.execute("DELETE FROM pending_permissions WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         Ok(PermissionDecision {
@@ -39,7 +39,7 @@ pub async fn approve_permission(id: String, remember: Option<bool>) -> Result<Pe
 #[command]
 pub async fn deny_permission(id: String) -> Result<PermissionDecision, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         conn.execute("DELETE FROM pending_permissions WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         Ok(PermissionDecision {
@@ -55,7 +55,7 @@ pub async fn deny_permission(id: String) -> Result<PermissionDecision, String> {
 #[command]
 pub async fn list_pending_permissions() -> Result<Vec<PendingPermission>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = get_connection();
+        let conn = get_connection()?;
         let mut stmt = conn
             .prepare("SELECT id, tool, args, created_at FROM pending_permissions ORDER BY created_at DESC")
             .map_err(|e| e.to_string())?;
@@ -86,7 +86,7 @@ pub async fn request_permission(tool: String, args: String) -> Result<String, St
                 .map(|d| d.subsec_nanos())
                 .unwrap_or(0)
         );
-        let conn = get_connection();
+        let conn = get_connection()?;
         conn.execute(
             "INSERT INTO pending_permissions (id, tool, args) VALUES (?1, ?2, ?3)",
             params![id, tool, args],

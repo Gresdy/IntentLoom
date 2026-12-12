@@ -3,6 +3,7 @@
 // `Manager` trait 提供 .manage() / .state() 等 runtime 接口, tauri::App <R> 与 tauri::AppHandle 都实现它
 use tauri::tray::TrayIconBuilder;
 use tauri::Manager;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 mod commands;
 mod db;
@@ -44,9 +45,6 @@ pub fn run() {
 
     println!("IntentLoom starting...");
 
-    // Initialize database
-    db::init();
-
     println!("Building Tauri...");
 
     tauri::Builder::default()
@@ -65,8 +63,15 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}))
         // 关键: 在 invoke_handler 之前初始化 cc-switch 的 SQLite + AppState 并 manage()
         .setup(|app| {
-            if let Err(error) = db::recover_interrupted_imports(&db::get_connection()) {
-                log::error!("Failed to recover interrupted knowledge base imports: {error}");
+            if let Err(error) = db::init() {
+                log::error!("IntentLoom database initialization failed: {error:#}");
+                app.dialog()
+                    .message(format!("IntentLoom could not open its local database.
+
+{error:#}"))
+                    .title("IntentLoom")
+                    .kind(MessageDialogKind::Error)
+                    .show(|_| {});
             }
             // 关键: 把 cc-switch 的 SQLite + AppState 初始化并 manage() 给 Tauri runtime,
             // 否则 invoke("cc_switch_*") 全部 "state not found"

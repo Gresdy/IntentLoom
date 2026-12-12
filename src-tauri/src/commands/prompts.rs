@@ -57,7 +57,7 @@ pub struct PromptInput {
 #[command]
 pub async fn get_prompts() -> Result<Vec<Prompt>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let conn = db::get_connection();
+        let conn = db::get_connection()?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, content, description, enabled, created_at, updated_at \
@@ -84,7 +84,7 @@ pub async fn create_prompt(prompt: PromptInput) -> Result<Prompt, String> {
     let content = prompt.content;
     let description = prompt.description;
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = db::get_connection();
+        let conn = db::get_connection()?;
         conn.execute(
             "INSERT INTO prompts (name, content, description, enabled, created_at, updated_at) \
              VALUES (?1, ?2, ?3, 0, ?4, ?4)",
@@ -105,7 +105,7 @@ pub async fn update_prompt(id: i64, prompt: PromptInput) -> Result<Prompt, Strin
     let content = prompt.content;
     let description = prompt.description;
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = db::get_connection();
+        let conn = db::get_connection()?;
         let updated = conn
             .execute(
                 "UPDATE prompts SET name = ?1, content = ?2, description = ?3, updated_at = ?4 \
@@ -125,7 +125,7 @@ pub async fn update_prompt(id: i64, prompt: PromptInput) -> Result<Prompt, Strin
 #[command]
 pub async fn delete_prompt(id: i64) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = db::get_connection();
+        let conn = db::get_connection()?;
         let n = conn
             .execute("DELETE FROM prompts WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
@@ -138,7 +138,7 @@ pub async fn delete_prompt(id: i64) -> Result<bool, String> {
 #[command]
 pub async fn enable_prompt(id: i64) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut conn = db::get_connection();
+        let mut conn = db::get_connection()?;
         activate_prompt(&mut conn, id, &chrono::Utc::now().to_rfc3339())
             .map_err(|error| error.to_string())
     })
@@ -168,7 +168,7 @@ fn activate_prompt(conn: &mut rusqlite::Connection, id: i64, now: &str) -> rusql
 pub async fn disable_all_prompts() -> Result<bool, String> {
     let now = chrono::Utc::now().to_rfc3339();
     tauri::async_runtime::spawn_blocking(move || {
-        let conn = db::get_connection();
+        let conn = db::get_connection()?;
         let n = conn
             .execute(
                 "UPDATE prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1",

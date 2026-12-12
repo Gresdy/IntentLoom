@@ -1,30 +1,37 @@
+use anyhow::{Context, Result};
 use rusqlite::Connection;
+use std::path::Path;
 use std::sync::Mutex;
 use tracing::info;
 
-static DB_CONNECTION: std::sync::OnceLock<Mutex<Connection>> = std::sync::OnceLock::new();
-static DB_SECRET_KEY: std::sync::OnceLock<[u8; 32]> = std::sync::OnceLock::new();
+struct Database {
+    connection: Mutex<Connection>,
+    secret_key: [u8; 32],
+}
 
-pub fn init() {
-    let db_path = dirs::data_local_dir()
-        .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("intentloom")
-        .join("intentloom.db");
+static DATABASE: std::sync::OnceLock<Database> = std::sync::OnceLock::new();
 
-    std::fs::create_dir_all(db_path.parent().unwrap()).ok();
+pub fn init() -> Result<()> {
+    let dir = dirs::data_local_dir()
+        .context("Could not locate the local data directory")?
+        .join("intentloom");
+    let database = open_database(&dir)
+        .with_context(|| format!("Could not initialize the database in {}", dir.display()))?;
+    DATABASE
+        .set(database)
+        .map_err(|_| anyhow::anyhow!("Database already initialized"))?;
+    info!("Database initialized in {:?}", dir);
+    Ok(())
+}
 
-    let key_path = db_path.parent().unwrap().join(".secret.key");
-    let secret_key = crate::skills::core::crypto::load_or_create_key(&key_path)
-        .expect("Failed to initialize database encryption key");
-    DB_SECRET_KEY
-        .set(secret_key)
-        .expect("Failed to set database encryption key");
-
-    let conn = Connection::open(&db_path).expect("Failed to open database");
+fn open_database(dir: &Path) -> Result<Database> {
+    std::fs::create_dir_all(dir).context("Failed to create database directory")?;
+    let conn = Connection::open(dir.join("intentloom.db")).context("Failed to open database")?;
 
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
+        PRAGMA foreign_keys = ON;
 
         CREATE TABLE IF NOT EXISTS projects (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -145,7 +152,7 @@ pub fn init() {
         CREATE INDEX IF NOT EXISTS idx_kb_qa_history_kb ON kb_qa_history(kb_id, created_at);
         ",
     )
-    .expect("Failed to create database tables");
+    .context("Failed to create database tables")?;
 
     conn.execute_batch(
         "\
@@ -163,9 +170,9 @@ pub fn init() {
         CREATE INDEX IF NOT EXISTS idx_pc_kind ON product_changes(kind);
         ",
     )
-    .expect("Failed to create product_changes table");
+    .context("Failed to create product_changes table")?;
 
-    migrate_experts(&conn).expect("Failed to migrate experts schema");
+    migrate_experts(&conn).context("Failed to migrate experts schema")?;
 
     // Idempotent column-level migration for the `prompts` table. Older
     // installs only have id / name / content / created_at; the
@@ -175,68 +182,95 @@ pub fn init() {
     {
         let mut stmt = conn
             .prepare("PRAGMA table_info(prompts)")
-            .expect("Failed to inspect prompts schema");
+            .context("Failed to inspect prompts schema")?;
         let cols: std::collections::HashSet<String> = stmt
             .query_map([], |r| r.get::<_, String>(1))
-            .expect("table_info rows")
-            .filter_map(|r| r.ok())
-            .collect();
+            .context("Failed to query prompts schema")?
+            .collect::<rusqlite::Result<_>>()
+            .context("Failed to decode prompts schema")?;
         drop(stmt);
         let needed: &[(&str, &str)] = &[
             ("description", "TEXT NOT NULL DEFAULT ''"),
             ("enabled", "INTEGER NOT NULL DEFAULT 0"),
             ("updated_at", "TEXT"),
         ];
+        let transaction = conn.unchecked_transaction()?;
         for (col, decl) in needed {
             if !cols.contains(*col) {
-                let stmt = format!("ALTER TABLE prompts ADD COLUMN {col} {decl}");
-                if let Err(e) = conn.execute(&stmt, []) {
-                    tracing::warn!("schema migration ({stmt}) failed: {e}");
-                }
+                transaction
+                    .execute(&format!("ALTER TABLE prompts ADD COLUMN {col} {decl}"), [])
+                    .with_context(|| format!("Failed to add prompts column {col}"))?;
             }
         }
+        transaction.commit().context("Failed to migrate prompts schema")?;
     }
 
-    {
+    let secret_key = {
         let mut stmt = conn
             .prepare("SELECT id, api_key FROM knowledge_bases WHERE api_key <> ''")
-            .expect("Failed to inspect knowledge base credentials");
+            .context("Failed to inspect knowledge base credentials")?;
         let credentials = stmt
             .query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })
-            .expect("Failed to read knowledge base credentials")
+            .context("Failed to read knowledge base credentials")?
             .collect::<Result<Vec<_>, _>>()
-            .expect("Failed to decode knowledge base credentials");
+            .context("Failed to decode knowledge base credentials")?;
         drop(stmt);
 
+        let key_path = dir.join(".secret.key");
+        if !key_path.try_exists()? && credentials.iter().any(|(_, value)| crate::skills::core::crypto::is_encrypted(value)) {
+            anyhow::bail!("The database encryption key is missing. Restore {} from a backup.", key_path.display());
+        }
+        let secret_key = crate::skills::core::crypto::load_or_create_key(&key_path)
+            .context("Failed to initialize database encryption key")?;
+        let transaction = conn.unchecked_transaction()?;
         for (id, api_key) in credentials {
             if crate::skills::core::crypto::is_encrypted(&api_key) {
                 continue;
             }
-            let encrypted = encrypt_secret(&api_key)
-                .expect("Failed to encrypt existing knowledge base credential");
-            conn.execute(
+            let encrypted = crate::skills::core::crypto::encrypt(&secret_key, &api_key)
+                .context("Failed to encrypt existing knowledge base credential")?;
+            transaction.execute(
                 "UPDATE knowledge_bases SET api_key = ?1 WHERE id = ?2",
                 rusqlite::params![encrypted, id],
             )
-            .expect("Failed to migrate knowledge base credential");
+            .context("Failed to migrate knowledge base credential")?;
         }
-    }
-    info!("Database initialized at {:?}", db_path);
+        transaction.commit().context("Failed to migrate knowledge base credentials")?;
+        secret_key
+    };
 
-    DB_CONNECTION
-        .set(Mutex::new(conn))
-        .expect("Failed to set database connection");
+    recover_interrupted_imports(&conn).context("Failed to recover interrupted knowledge base imports")?;
+
+    Ok(Database {
+        connection: Mutex::new(conn),
+        secret_key,
+    })
+}
+
+fn recover_interrupted_imports(conn: &Connection) -> rusqlite::Result<()> {
+    let transaction = conn.unchecked_transaction()?;
+    transaction.execute(
+        "DELETE FROM kb_chunks WHERE doc_id IN (SELECT id FROM kb_documents WHERE status = 'ingesting')",
+        [],
+    )?;
+    transaction.execute(
+        "UPDATE kb_documents SET status = 'failed', error = 'Import interrupted. Select the file again to retry.', chunk_count = 0 WHERE status = 'ingesting'",
+        [],
+    )?;
+    transaction.commit()
+}
+
+fn database() -> Result<&'static Database, String> {
+    DATABASE.get().ok_or_else(|| "IntentLoom database is unavailable".to_string())
 }
 
 pub fn encrypt_secret(value: &str) -> Result<String, String> {
     if value.is_empty() {
         return Ok(String::new());
     }
-    let key = DB_SECRET_KEY
-        .get()
-        .ok_or_else(|| "Database encryption key not initialized".to_string())?;
+    let key = &database()?.secret_key;
     crate::skills::core::crypto::encrypt(key, value).map_err(|error| error.to_string())
 }
 
@@ -247,14 +281,12 @@ pub fn decrypt_secret(value: &str) -> Result<String, String> {
     if !crate::skills::core::crypto::is_encrypted(value) {
         return Ok(value.to_string());
     }
-    let key = DB_SECRET_KEY
-        .get()
-        .ok_or_else(|| "Database encryption key not initialized".to_string())?;
+    let key = &database()?.secret_key;
     crate::skills::core::crypto::decrypt(key, value).map_err(|error| error.to_string())
 }
 
-pub fn get_connection() -> std::sync::MutexGuard<'static, Connection> {
-    lock_connection(DB_CONNECTION.get().expect("Database not initialized"))
+pub fn get_connection() -> Result<std::sync::MutexGuard<'static, Connection>, String> {
+    Ok(lock_connection(&database()?.connection))
 }
 
 fn lock_connection(connection: &Mutex<Connection>) -> std::sync::MutexGuard<'_, Connection> {
@@ -299,17 +331,31 @@ fn legacy_experts_keep_existing_rows_after_migration() {
     assert_eq!(row, ("Saved".into(), 1, 0, 0));
 }
 
-pub(crate) fn recover_interrupted_imports(conn: &Connection) -> rusqlite::Result<()> {
-    let transaction = conn.unchecked_transaction()?;
-    transaction.execute(
-        "DELETE FROM kb_chunks WHERE doc_id IN (SELECT id FROM kb_documents WHERE status = 'ingesting')",
+#[cfg(test)]
+#[test]
+fn database_startup_errors_preserve_the_secret_and_existing_data() {
+    let path = tempfile::tempdir().unwrap();
+    let db_dir = path.path();
+    let db = open_database(db_dir).unwrap();
+    let conn = db.connection.lock().unwrap();
+    conn.execute(
+        "INSERT INTO knowledge_bases (id, name, api_key) VALUES ('kb', 'Documents', 'enc:v1:test')",
         [],
-    )?;
-    transaction.execute(
-        "UPDATE kb_documents SET status = 'failed', error = 'Import interrupted. Select the file again to retry.', chunk_count = 0 WHERE status = 'ingesting'",
-        [],
-    )?;
-    transaction.commit()
+    ).unwrap();
+    drop(conn);
+    drop(db);
+
+    let secret = db_dir.join(".secret.key");
+    std::fs::remove_file(&secret).unwrap();
+    let result = open_database(db_dir);
+    assert!(format!("{:#}", result.err().unwrap()).contains("encryption key is missing"));
+    assert!(!secret.exists());
+    std::fs::write(&secret, b"broken").unwrap();
+    assert!(open_database(db_dir).is_err());
+    assert_eq!(std::fs::read(&secret).unwrap(), b"broken");
+    let conn = Connection::open(db_dir.join("intentloom.db")).unwrap();
+    let count: i32 = conn.query_row("SELECT COUNT(*) FROM knowledge_bases", [], |row| row.get(0)).unwrap();
+    assert_eq!(count, 1);
 }
 
 #[cfg(test)]

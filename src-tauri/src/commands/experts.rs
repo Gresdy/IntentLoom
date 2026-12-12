@@ -50,7 +50,7 @@ fn row_to_expert(row: &rusqlite::Row) -> rusqlite::Result<Expert> {
 #[command]
 pub async fn list_experts(project_id: Option<String>) -> Result<Vec<Expert>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-    let conn = get_connection();
+    let conn = get_connection()?;
     let mut stmt = conn
         .prepare(
             "SELECT id, name, description, system_prompt, color, enabled, is_template, \
@@ -101,7 +101,7 @@ pub async fn create_expert(
             .map(|d| d.subsec_nanos())
             .unwrap_or(0)
     );
-    let conn = get_connection();
+    let conn = get_connection()?;
     conn.execute(
         "INSERT INTO experts (id, project_id, name, description, system_prompt, color, \
          skills, mcp_servers, knowledge_base, avatar, model, is_active, sort_order) \
@@ -160,7 +160,7 @@ pub async fn update_expert(
             value.map(|list| serde_json::to_string(&list))
                 .transpose().map_err(|error| error.to_string())
         };
-        let mut conn = get_connection();
+        let mut conn = get_connection()?;
         let tx = conn.transaction().map_err(|error| error.to_string())?;
         let changed = tx.execute(
             "UPDATE experts SET
@@ -188,7 +188,7 @@ pub async fn update_expert(
 #[command]
 pub async fn delete_expert(id: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-    let conn = get_connection();
+    let conn = get_connection()?;
     let n = conn
         .execute("DELETE FROM experts WHERE id = ?1", params![id])
         .map_err(|e| e.to_string())?;
@@ -201,7 +201,7 @@ pub async fn delete_expert(id: String) -> Result<bool, String> {
 #[command]
 pub async fn toggle_expert_active(id: String) -> Result<Expert, String> {
     tauri::async_runtime::spawn_blocking(move || {
-    let conn = get_connection();
+    let conn = get_connection()?;
     conn.execute(
         "UPDATE experts SET is_active = 1 - is_active WHERE id = ?1",
         params![id],
