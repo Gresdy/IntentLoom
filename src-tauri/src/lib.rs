@@ -69,18 +69,22 @@ pub fn run() {
             // 否则 invoke("cc_switch_*") 全部 "state not found"
             // —— 用户说"没有真正融合"的根因。
             let state = match cc_switch::init::setup() {
-                Ok(s) => s,
-                Err(e) => {
-                    return Err(Box::new(std::io::Error::new(
-                        std::io::ErrorKind::Other,
-                        format!("cc_switch init failed: {e}"),
-                    )));
+                Ok(state) => state,
+                Err(error) => {
+                    log::error!("CC Switch 数据库初始化失败: {error}");
+                    return Ok(());
                 }
             };
             let app_handle = app.handle().clone();
-            let menu = cc_switch::tray::create_tray_menu(&app_handle, &state)
-                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            let menu = cc_switch::tray::create_tray_menu(&app_handle, &state);
             app.manage(state);
+            let menu = match menu {
+                Ok(menu) => menu,
+                Err(error) => {
+                    log::warn!("无法创建 IntentLoom 托盘菜单: {error}");
+                    return Ok(());
+                }
+            };
 
             let mut tray = TrayIconBuilder::with_id(cc_switch::tray::TRAY_ID)
                 .menu(&menu)
@@ -91,8 +95,9 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray = tray.icon(icon);
             }
-            tray.build(&app_handle)
-                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            if let Err(error) = tray.build(&app_handle) {
+                log::warn!("无法创建 IntentLoom 托盘图标: {error}");
+            }
             tracing::info!("cc-switch::init::setup() 完成, AppState 已 manage()");
             Ok(())
         })

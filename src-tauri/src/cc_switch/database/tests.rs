@@ -833,3 +833,22 @@ fn ensure_incremental_auto_vacuum_rebuilds_existing_file_db() {
         "file db should persist INCREMENTAL auto_vacuum after VACUUM rebuild"
     );
 }
+
+
+#[test]
+fn newer_database_is_rejected_before_creating_tables() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("cc-switch.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA user_version = 31;").unwrap();
+
+    assert!(super::Database::init_at(&path).is_err());
+
+    let tables: i64 = db.query_row(
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table'",
+        [],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(tables, 0);
+    assert_eq!(super::Database::get_user_version(&db).unwrap(), 31);
+}

@@ -1,6 +1,6 @@
 [package]
 name = "intentloom"
-version = "0.1.1"
+version = "0.1.2"
 description = "Intent-driven AI coding assistant"
 authors = ["you"]
 edition = "2021"

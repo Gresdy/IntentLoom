@@ -95,9 +95,12 @@ fn register_db_change_hook(conn: &Connection) {
 impl Database {
     /// 初始化数据库连接并创建表
     ///
-    /// 数据库文件位于 `~/.cc-switch/cc-switch.db`
+    /// 数据库文件位于 IntentLoom 的 CC Switch 配置目录
     pub fn init() -> Result<Self, AppError> {
-        let db_path = get_app_config_dir().join("cc-switch.db");
+        Self::init_at(&get_app_config_dir().join("cc-switch.db"))
+    }
+
+    fn init_at(db_path: &std::path::Path) -> Result<Self, AppError> {
         let db_exists = db_path.exists();
 
         // 确保父目录存在
@@ -105,7 +108,14 @@ impl Database {
             std::fs::create_dir_all(parent).map_err(|e| AppError::io(parent, e))?;
         }
 
-        let conn = Connection::open(&db_path).map_err(|e| AppError::Database(e.to_string()))?;
+        let conn = Connection::open(db_path).map_err(|e| AppError::Database(e.to_string()))?;
+
+        let version = Self::get_user_version(&conn)?;
+        if version > SCHEMA_VERSION {
+            return Err(AppError::Database(format!(
+                "数据库版本过新（{version}），当前应用仅支持 {SCHEMA_VERSION}，请升级应用后再尝试。"
+            )));
+        }
 
         // 启用外键约束
         conn.execute("PRAGMA foreign_keys = ON;", [])
