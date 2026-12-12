@@ -1,3 +1,4 @@
+import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { ChevronRight, ChevronsUp, FileText, FolderOpen, GitBranch, MessageSquarePlus, Plus, RefreshCw, X } from "lucide-react";
 import { invoke } from "@/lib/tauri";
@@ -26,9 +27,10 @@ function DirectoryItems({ data, selected, onSelect, tree }: {
   selected: string;
   onSelect: (node: FileNode) => void;
 }) {
+  const { t } = useWorkspaceTranslation();
   if (data.error) return <p role="alert" className="project-note">{data.error}</p>;
-  if (!data.value) return <p role="status" className="project-note">正在读取目录…</p>;
-  if (!data.value.length) return <p className="project-note">目录为空</p>;
+  if (!data.value) return <p role="status" className="project-note">{t("project.readingDir")}</p>;
+  if (!data.value.length) return <p className="project-note">{t("project.emptyDir")}</p>;
   return <ul className="project-tree">{data.value.map((node) => (
     <li key={node.path}><TreeItem node={node} selected={selected} onSelect={onSelect} tree={tree} /></li>
   ))}</ul>;
@@ -64,6 +66,7 @@ function TreeItem({ node, selected, onSelect, tree }: {
 }
 
 function FilePreview({ file }: { file: FileNode }) {
+  const { t } = useWorkspaceTranslation();
   const [preview, setPreview] = useState<Preview | null>(null);
   useEffect(() => {
     let active = true;
@@ -74,12 +77,13 @@ function FilePreview({ file }: { file: FileNode }) {
     return () => { active = false; };
   }, [file]);
 
-  if (!preview) return <p role="status" className="project-note">正在读取文件…</p>;
+  if (!preview) return <p role="status" className="project-note">{t("project.readingFile")}</p>;
   if (preview.error) return <p role="alert" className="project-note">{preview.content}</p>;
-  return <pre className="project-file-content">{preview.content || "空文件"}</pre>;
+  return <pre className="project-file-content">{preview.content || t("project.emptyFile")}</pre>;
 }
 
 function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "changes" }) {
+  const { t } = useWorkspaceTranslation();
   const [tab, setTab] = useState<"files" | "changes">(initialTab);
   const [files, setFiles] = useState<LoadState<FileNode[]>>({});
   const [changes, setChanges] = useState<LoadState<ProjectChange[] | null>>({});
@@ -107,44 +111,44 @@ function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "c
   const busy = tab === "files" ? files.loading : changes.loading;
 
   return <div className="project-explorer">
-    <section className="project-browser" aria-label="项目资源">
+    <section className="project-browser" aria-label={t("project.resources")}>
       <div className="project-toolbar">
-        <div className="project-tabs" role="group" aria-label="资源视图">
-          <button type="button" aria-pressed={tab === "files"} onClick={() => setTab("files")}><FolderOpen size={15} /> 文件</button>
-          <button type="button" aria-pressed={tab === "changes"} onClick={() => setTab("changes")}><GitBranch size={15} /> 变更</button>
+        <div className="project-tabs" role="group" aria-label={t("project.views")}>
+          <button type="button" aria-pressed={tab === "files"} onClick={() => setTab("files")}><FolderOpen size={15} /> {t("project.files")}</button>
+          <button type="button" aria-pressed={tab === "changes"} onClick={() => setTab("changes")}><GitBranch size={15} /> {t("project.changes")}</button>
         </div>
         <div className="project-tools">
-          <button type="button" aria-label="刷新当前视图" title="刷新当前视图" disabled={busy} onClick={() => {
+          <button type="button" aria-label={t("project.refresh")} title={t("project.refresh")} disabled={busy} onClick={() => {
             if (tab === "files") setFileRevision((revision) => revision + 1);
             else setChangeRevision((revision) => revision + 1);
           }}><RefreshCw size={16} /></button>
-          {tab === "files" && <button type="button" aria-label="全部折叠" title="全部折叠" onClick={() => setExpanded(new Set())}><ChevronsUp size={16} /></button>}
+          {tab === "files" && <button type="button" aria-label={t("project.collapse")} title={t("project.collapse")} onClick={() => setExpanded(new Set())}><ChevronsUp size={16} /></button>}
         </div>
       </div>
       <div className="project-list">
         {tab === "files" ? <DirectoryItems data={files} selected={selected?.path ?? ""} onSelect={setSelected} tree={tree} /> :
-          busy ? <p role="status" className="project-note">正在读取 Git 变更…</p> :
+          busy ? <p role="status" className="project-note">{t("project.readingGit")}</p> :
           error ? <p role="alert" className="project-note">{error}</p> :
-          changes.value === null ? <p className="project-note">该目录没有 Git 工作树</p> :
+          changes.value === null ? <p className="project-note">{t("project.noGit")}</p> :
           changes.value?.length ? <>
-            <p className="project-note">{changes.value.length} 个文件 · 左列为暂存区，右列为工作树</p>
+            <p className="project-note">{t("project.gitSummary", { count: changes.value.length })}</p>
             <ul className="project-tree">{changes.value.map((change) => (
               <li key={change.path} className="project-change" title={change.path}>
                 <code>{change.index || "·"} {change.worktree || "·"}</code>
                 <span>{change.path}</span>
               </li>
             ))}</ul>
-          </> : <p className="project-note">工作树干净</p>}
+          </> : <p className="project-note">{t("project.clean")}</p>}
       </div>
     </section>
-    <section className="project-preview" aria-label="文件预览">
+    <section className="project-preview" aria-label={t("project.preview")}>
       {selected ? <>
         <div className="project-toolbar">
           <div className="project-file-title"><FileText size={16} /><span title={selected.path}>{selected.name}</span></div>
-          <div className="project-tools"><button type="button" aria-label="关闭预览" title="关闭预览" onClick={() => setSelected(null)}><X size={16} /></button></div>
+          <div className="project-tools"><button type="button" aria-label={t("project.closePreview")} title={t("project.closePreview")} onClick={() => setSelected(null)}><X size={16} /></button></div>
         </div>
         <div className="project-list"><FilePreview key={JSON.stringify([selected.path, fileRevision])} file={selected} /></div>
-      </> : <div className="project-placeholder"><FileText size={24} /><span>选择文件查看内容</span></div>}
+      </> : <div className="project-placeholder"><FileText size={24} /><span>{t("project.chooseFile")}</span></div>}
     </section>
   </div>;
 }
@@ -154,6 +158,7 @@ export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" 
   canStartChat: boolean;
   onStartChat: (path: string) => void;
 }) {
+  const { t } = useWorkspaceTranslation();
   const { projects, selectedProjectId, addProject, selectProject } = useProjectStore();
   const project = projects.find(({ id }) => id === selectedProjectId) ?? projects[0];
   const [picking, setPicking] = useState(false);
@@ -180,19 +185,19 @@ export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" 
       <div className="project-heading">
         <FolderOpen size={22} aria-hidden="true" />
         <div>
-          <h2>{project?.name ?? "打开项目目录"}</h2>
-          <p title={project?.path}>{project?.path ?? "浏览文件、查看 Git 变更，或在该目录中开始对话。"}</p>
+          <h2>{project?.name ?? t("project.openDir")}</h2>
+          <p title={project?.path}>{project?.path ?? t("project.intro")}</p>
         </div>
       </div>
       <div className="project-actions">
-        {projects.length > 1 && <select aria-label="切换项目" value={project?.id} onChange={(event) => selectProject(event.target.value)}>
+        {projects.length > 1 && <select aria-label={t("project.switch")} value={project?.id} onChange={(event) => selectProject(event.target.value)}>
           {projects.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select>}
-        <button type="button" disabled={picking} onClick={() => void pickProject()}><Plus size={16} />{picking ? "正在选择…" : "添加目录"}</button>
-        {project && <button type="button" className="project-primary" disabled={!canStartChat} onClick={() => onStartChat(project.path)}><MessageSquarePlus size={16} /> 在项目中聊天</button>}
+        <button type="button" disabled={picking} onClick={() => void pickProject()}><Plus size={16} />{picking ? t("project.picking") : t("project.add")}</button>
+        {project && <button type="button" className="project-primary" disabled={!canStartChat} onClick={() => onStartChat(project.path)}><MessageSquarePlus size={16} /> {t("project.chat")}</button>}
       </div>
     </header>
-    {error && <p role="alert" className="project-note">无法添加目录。{error}</p>}
+    {error && <p role="alert" className="project-note">{t("project.error", { error })}</p>}
     {project && <Explorer key={JSON.stringify([project.path, initialTab])} path={project.path} initialTab={initialTab} />}
   </div>;
 }

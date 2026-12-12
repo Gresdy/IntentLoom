@@ -1,3 +1,4 @@
+import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useState } from "react";
 import { ArrowUpRight, MessageSquare, Pencil, Search, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/common/Dialog";
@@ -13,10 +14,10 @@ interface SessionsPanelProps {
   running?: boolean;
 }
 
-const updatedLabel = new Intl.DateTimeFormat("zh-CN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const sessionTitle = (session: Conversation) => session.name || "未命名对话";
-
 export function SessionsPanel({ onResume, onDelete, onRename, onBrowseLocal, running }: SessionsPanelProps) {
+  const { t, i18n } = useWorkspaceTranslation();
+  const updatedLabel = new Intl.DateTimeFormat(i18n.resolvedLanguage, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const sessionTitle = (session: Conversation) => session.name || t("sessions.untitled");
   const conversations = useConversationStore((state) => state.conversations);
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<{ id: string; title: string }>();
@@ -29,23 +30,23 @@ export function SessionsPanel({ onResume, onDelete, onRename, onBrowseLocal, run
   }).sort((a, b) => b.updatedAt - a.updatedAt);
 
   return (
-    <section className="session-manager" aria-label="应用内会话">
+    <section className="session-manager" aria-label={t("sessions.title")}>
       <header className="session-manager__heading">
         <div>
-          <h2>应用内会话</h2>
-          <p>{query ? `${filtered.length} / ${conversations.length}` : conversations.length} 条会话</p>
+          <h2>{t("sessions.title")}</h2>
+          <p>{t("sessions.count", { amount: query ? `${filtered.length} / ${conversations.length}` : conversations.length })}</p>
         </div>
-        {onBrowseLocal && <button type="button" className="chip" onClick={onBrowseLocal}>本地 Agent 记录 <ArrowUpRight size={14} /></button>}
+        {onBrowseLocal && <button type="button" className="chip" onClick={onBrowseLocal}>{t("sessions.local")} <ArrowUpRight size={14} /></button>}
       </header>
       <label className="session-manager__search">
         <Search size={15} aria-hidden="true" />
-        <input aria-label="搜索会话" placeholder="搜索标题、Agent、项目或首条消息" type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <input aria-label={t("sessions.search")} placeholder={t("sessions.placeholder")} type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
       </label>
-      {running && <p className="session-manager__note" role="status">当前会话运行中，结束后可管理历史会话。</p>}
+      {running && <p className="session-manager__note" role="status">{t("sessions.running")}</p>}
       {filtered.length === 0 ? (
-        <p className="session-manager__note">{query ? "没有匹配的会话" : "暂无应用内会话"}</p>
+        <p className="session-manager__note">{query ? t("sessions.noMatches") : t("sessions.empty")}</p>
       ) : (
-        <ul className="session-list" aria-label="会话列表">
+        <ul className="session-list" aria-label={t("sessions.list")}>
           {filtered.map((session) => {
             const title = sessionTitle(session);
             const agent = session.metadata?.agentId ?? "claude";
@@ -60,26 +61,26 @@ export function SessionsPanel({ onResume, onDelete, onRename, onBrowseLocal, run
                     onRename(session.id, editing.title.trim());
                     setEditing(undefined);
                   }}>
-                    <input aria-label="会话名称" autoFocus value={editing.title} onChange={(event) => setEditing({ id: session.id, title: event.target.value })} onKeyDown={(event) => {
+                    <input aria-label={t("sessions.name")} autoFocus value={editing.title} onChange={(event) => setEditing({ id: session.id, title: event.target.value })} onKeyDown={(event) => {
                       if (event.key !== "Escape") return;
                       event.preventDefault();
                       setEditing(undefined);
                     }} />
-                    <button type="submit" className="chip" disabled={running || !editing.title.trim()}>保存</button>
-                    <button type="button" className="chip" onClick={() => setEditing(undefined)}>取消</button>
+                    <button type="submit" className="chip" disabled={running || !editing.title.trim()}>{t("common.save")}</button>
+                    <button type="button" className="chip" onClick={() => setEditing(undefined)}>{t("common.cancel")}</button>
                   </form>
                 ) : (
                   <button type="button" className="session-row__open" onClick={() => onResume(session.id)} disabled={running}>
                     <MessageSquare size={16} className="ilo-fg-dim session-row__icon" />
                     <span className="session-row__body">
                       <strong className="session-row__title" title={title}>{title}</strong>
-                      <small className="session-row__preview" title={workspace}>{agentName(agent)} · {session.messages.length} 条消息{workspace && ` · ${workspace}`}</small>
+                      <small className="session-row__preview" title={workspace}>{agentName(agent)} · {t("sessions.messages", { count: session.messages.length })}{workspace && ` · ${workspace}`}</small>
                       {Number.isFinite(updated.getTime()) && <time className="session-row__preview" dateTime={updated.toISOString()}>{updatedLabel.format(updated)}</time>}
                     </span>
                   </button>
                 )}
-                <button type="button" className="chip chip--icon" title="重命名会话" aria-label={`重命名 ${title}`} disabled={running} onClick={() => setEditing({ id: session.id, title })}><Pencil size={14} /></button>
-                <button type="button" className="chip chip--icon session-row__delete" title="删除会话" aria-label={`删除 ${title}`} disabled={running} onClick={() => setPendingDelete(session)}><Trash2 size={14} /></button>
+                <button type="button" className="chip chip--icon" title={t("sessions.renameTitle")} aria-label={t("sessions.rename", { title })} disabled={running} onClick={() => setEditing({ id: session.id, title })}><Pencil size={14} /></button>
+                <button type="button" className="chip chip--icon session-row__delete" title={t("sessions.deleteTitle")} aria-label={t("sessions.delete", { title })} disabled={running} onClick={() => setPendingDelete(session)}><Trash2 size={14} /></button>
               </li>
             );
           })}
@@ -87,9 +88,9 @@ export function SessionsPanel({ onResume, onDelete, onRename, onBrowseLocal, run
       )}
       <ConfirmDialog
         isOpen={!!pendingDelete}
-        title="删除会话"
-        message={pendingDelete ? `确定删除“${sessionTitle(pendingDelete)}”及其消息？此操作无法撤销。` : ""}
-        confirmText="删除"
+        title={t("sessions.deleteTitle")}
+        message={pendingDelete ? t("sessions.deleteDescription", { title: sessionTitle(pendingDelete) }) : ""}
+        confirmText={t("common.delete")}
         variant="danger"
         onClose={() => setPendingDelete(undefined)}
         onConfirm={() => { if (pendingDelete && !running) onDelete(pendingDelete.id); }}

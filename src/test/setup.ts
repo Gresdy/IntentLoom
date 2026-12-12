@@ -15,3 +15,6 @@ if (typeof window !== "undefined" && !window.matchMedia) {
     dispatchEvent: () => false,
   });
 }
+
+// Keep existing UI assertions independent of the environment locale.
+if (typeof window !== "undefined") window.localStorage.setItem("language", "zh");

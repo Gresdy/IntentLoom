@@ -1,3 +1,4 @@
+import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useCallback, useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -60,7 +61,6 @@ import { PanelLoader } from "./components/common/PanelLoader";
 interface NavItem {
   key: NavKey;
   icon: React.ReactNode;
-  label: string;
   badge?: number;
 }
 
@@ -69,11 +69,11 @@ interface NavItem {
 // mcp / model / usage / logs / search / shortcuts / about)全部并入
 // Settings 里的左侧 nav,对应内容在 SettingsDrawer 里渲染。
 const NAV_ITEMS: NavItem[] = [
-  { key: "chat",       icon: <MessageCircle size={18} />, label: "聊天" },
-  { key: "automation", icon: <Zap size={18} />,          label: "自动化" },
-  { key: "projects",   icon: <FolderOpen size={18} />,   label: "项目工作台" },
-  { key: "knowledge",  icon: <BookOpen size={18} />,     label: "知识库" },
-  { key: "memory", icon: <Brain size={18} />, label: "记忆" },
+  { key: "chat",       icon: <MessageCircle size={18} /> },
+  { key: "automation", icon: <Zap size={18} /> },
+  { key: "projects",   icon: <FolderOpen size={18} /> },
+  { key: "knowledge",  icon: <BookOpen size={18} /> },
+  { key: "memory", icon: <Brain size={18} /> },
 ];
 
 // 仅用于键盘快捷键 Ctrl+1..3 跳转的扁平顺序。
@@ -117,17 +117,8 @@ function isNavKey(value: string | null): value is NavKey {
 
 const MEMORY_VIEW_KEY = "intentloom.memoryView";
 
-const PANEL_TITLES: Record<NavKey, string> = {
-  chat: "聊天",
-  automation: "自动化",
-  projects: "项目工作台",
-  knowledge: "知识库",
-  memory: "记忆",
-  personal: "个人工作台",
-  settings: "设置",
-};
-
 export const ReasonixApp: React.FC = () => {
+  const { t } = useWorkspaceTranslation();
   const {
     state, send, cancel, approve,
     newSession, resumeSession, deleteSession, renameSession, pickWorkspace,
@@ -698,18 +689,18 @@ export const ReasonixApp: React.FC = () => {
               key={item.key}
               className={`sidebar__nav-item${activeNav === item.key ? " active" : ""}`}
               onClick={() => handleNavClick(item.key)}
-              title={!isSidebarExpanded ? item.label : undefined}
+              title={!isSidebarExpanded ? t(`nav.${item.key}`) : undefined}
             >
               <span className="sidebar__nav-item-icon">{item.icon}</span>
-              <span className="sidebar__nav-item-label">{item.label}</span>
+              <span className="sidebar__nav-item-label">{t(`nav.${item.key}`)}</span>
             </button>
           ))}
         </div>
 
         <div className="sidebar__footer">
-          <button type="button" className={`sidebar__nav-item${activeNav === "personal" ? " active" : ""}`} onClick={() => handleNavClick("personal")} title="个人工作台" aria-current={activeNav === "personal" ? "page" : undefined}>
+          <button type="button" className={`sidebar__nav-item${activeNav === "personal" ? " active" : ""}`} onClick={() => handleNavClick("personal")} title={t("nav.personal")} aria-current={activeNav === "personal" ? "page" : undefined}>
             <span className="sidebar__nav-item-icon"><LayoutGrid size={18} /></span>
-            <span className="sidebar__nav-item-label">个人工作台</span>
+            <span className="sidebar__nav-item-label">{t("nav.personal")}</span>
           </button>
           <button
             className="sidebar__nav-item"
@@ -876,7 +867,7 @@ export const ReasonixApp: React.FC = () => {
                   {activeNav === "projects" && <FolderOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "knowledge" && <BookOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "memory" && <Brain size={14} className="ilo-fg-accent" />}
-                  {PANEL_TITLES[activeNav]}
+                  {t(`nav.${activeNav}`)}
                 </div>
               </header>
               <div className="main-panel__body">
