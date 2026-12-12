@@ -512,7 +512,7 @@ pub async fn list_kb_documents(kb_id: String) -> Result<Vec<KbDocument>, String>
         let rows = stmt
             .query_map(params![kb_id], row_to_document)
             .map_err(|e| e.to_string())?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| format!("join error: {error}"))?
@@ -704,7 +704,7 @@ pub async fn kb_search(
              WHERE c.kb_id = ?1",
         )
         .map_err(|e| e.to_string())?;
-    let rows: Vec<(String, String, String, i32, String, String)> = stmt
+    let rows = stmt
         .query_map(params![kb_id], |r| {
             Ok((
                 r.get(0)?,
@@ -716,15 +716,13 @@ pub async fn kb_search(
             ))
         })
         .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
+        .collect::<Result<Vec<(String, String, String, i32, String, String)>, _>>()
+        .map_err(|error| error.to_string())?;
 
     let mut scored: Vec<(f32, KbCitation)> = Vec::with_capacity(rows.len());
     for (chunk_id, doc_id, content, ord, embedding, doc_name) in rows {
-        let vec: Vec<f32> = match serde_json::from_str(&embedding) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
+        let vec: Vec<f32> = serde_json::from_str(&embedding)
+            .map_err(|error| format!("Invalid embedding for {chunk_id}: {error}"))?;
         let score = cosine_similarity(&query_vec, &vec);
         let preview: String = content.chars().take(160).collect();
         scored.push((
