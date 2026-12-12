@@ -7,6 +7,7 @@
 use crate::cc_switch::database::{lock_conn, Database};
 use crate::cc_switch::error::AppError;
 use crate::cc_switch::provider::Provider;
+use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
 /// 故障转移队列条目（简化版，用于前端展示）
@@ -129,6 +130,8 @@ impl Database {
                 rusqlite::params![provider_id, app_type],
                 |row: &rusqlite::Row| row.get(0),
             )
+            .optional()
+            .map_err(|error| AppError::Database(error.to_string()))?
             .unwrap_or(false);
 
         Ok(in_queue)
@@ -148,4 +151,22 @@ impl Database {
 
         Ok(available)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn failover_membership_distinguishes_missing_provider_from_query_error() {
+    let db = Database::memory().unwrap();
+    assert!(!db.is_in_failover_queue("codex", "missing").unwrap());
+
+    db.conn.lock().unwrap().execute_batch(
+        "DROP TABLE providers;
+         CREATE TABLE providers (id TEXT, app_type TEXT, in_failover_queue INTEGER, PRIMARY KEY (id, app_type));
+         INSERT INTO providers VALUES ('active', 'codex', 1), ('broken', 'codex', 'invalid');",
+    ).unwrap();
+    assert!(db.is_in_failover_queue("codex", "active").unwrap());
+    assert!(matches!(
+        db.is_in_failover_queue("codex", "broken"),
+        Err(AppError::Database(_))
+    ));
 }
