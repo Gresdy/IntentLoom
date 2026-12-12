@@ -12,7 +12,7 @@ import type { ModelOption } from "../../config/cliPresets";
 import { Menu } from "../ui/Menu";
 import { useOpenclawSessionStore } from "@/stores/useOpenclawSessionStore";
 import { isOpenclawSessionSet } from "@/stores/useOpenclawSessionStore";
-import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, type SlashCommand } from "./SlashCommandMenu";
+import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, matchSlashCommands, type SlashCommand } from "./SlashCommandMenu";
 
 // Slash commands are now provided by `SlashCommandMenu` (AionUi port).
 
@@ -135,7 +135,7 @@ export function Composer({
     () =>
       slashQuery === null
         ? []
-        : DEFAULT_SLASH_COMMANDS.filter((c) => c.name.toLowerCase().includes(slashQuery)).slice(0, 8),
+        : matchSlashCommands(DEFAULT_SLASH_COMMANDS, slashQuery),
     [slashQuery]
   );
 

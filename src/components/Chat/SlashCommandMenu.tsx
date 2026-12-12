@@ -80,6 +80,16 @@ export const DEFAULT_SLASH_COMMANDS: SlashCommand[] = [
   { name: "init", desc: "为当前工作目录生成 CLAUDE.md / AGENTS.md", icon: <FileCode size={12} />, runOnPick: true },
 ];
 
+export const SLASH_MENU_LIMIT = 8;
+
+export function matchSlashCommands(commands: SlashCommand[], query: string, limit = SLASH_MENU_LIMIT) {
+  const term = query.toLowerCase();
+  return commands.filter(({ name, aliases }) =>
+    name.toLowerCase().includes(term) ||
+    aliases?.some((alias) => alias.toLowerCase().includes(term)),
+  ).slice(0, limit);
+}
+
 export interface SlashCommandMenuProps {
   query: string;
   active: number;
@@ -96,15 +106,13 @@ export function SlashCommandMenu({
   onActiveChange,
   onPick,
   commands = DEFAULT_SLASH_COMMANDS,
-  maxItems = 8,
+  maxItems = SLASH_MENU_LIMIT,
 }: SlashCommandMenuProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   // Clamp `active` whenever the matches shrink so the keyboard
   // cursor never lands on a now-stale index.
-  const matches = commands
-    .filter((c) => c.name.toLowerCase().includes(query.toLowerCase()))
-    .slice(0, maxItems);
+  const matches = matchSlashCommands(commands, query, maxItems);
 
   useEffect(() => {
     if (active >= matches.length) onActiveChange(0);
