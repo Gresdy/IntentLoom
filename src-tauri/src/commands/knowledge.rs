@@ -295,7 +295,7 @@ fn parse_document(path: &Path) -> Result<(String, String), String> {
             doc.root_element().text().collect::<Vec<_>>().join(" ")
         }
         "docx" => extract_docx_text(path)?,
-        _ => std::fs::read_to_string(path).unwrap_or_default(),
+        _ => std::fs::read_to_string(path).map_err(|e| format!("read failed: {e}"))?,
     };
     Ok((mime.to_string(), text))
 }
@@ -760,6 +760,15 @@ pub async fn kb_ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fallback_document_reader_reports_invalid_utf8() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.unknown");
+        std::fs::write(&path, [0xff]).unwrap();
+        let error = parse_document(&path).unwrap_err();
+        assert!(error.starts_with("read failed:"), "{error}");
+    }
 
     #[test]
     fn fetch_after_write_reuses_existing_connection() {
