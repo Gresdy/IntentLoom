@@ -148,7 +148,7 @@ function AgentGroupDnd({ items, sensors, dragLabel, onDragEnd, renderAgentCard }
       onDragEnd={(e) => onDragEnd(e, groupKeys)}
     >
       <SortableContext items={groupKeys} strategy={rectSortingStrategy}>
-        <div className="grid grid-cols-1 gap-1.5 md:grid-cols-2 xl:grid-cols-3">
+        <div className="skills-agent-grid">
           {items.map((agent) => (
             <SortableAgentCard key={agent.key} agentKey={agent.key} dragLabel={dragLabel}>
               {(handle) => renderAgentCard(agent, handle)}
@@ -250,8 +250,8 @@ export function Settings() {
       await api.resetCustomToolProjectPath(key);
       await refreshTools();
       toast.success(t("settings.projectPathReset"));
-    } catch {
-      toast.error(t("common.error"));
+    } catch (error) {
+      toast.error(getErrorMessage(error, t("common.error")));
     }
   };
 
@@ -260,8 +260,8 @@ export function Settings() {
       await api.resetCustomToolPath(key);
       await refreshTools();
       toast.success(t("settings.pathReset"));
-    } catch {
-      toast.error(t("common.error"));
+    } catch (error) {
+      toast.error(getErrorMessage(error, t("common.error")));
     }
   };
 
@@ -788,7 +788,7 @@ export function Settings() {
   const renderAgentCard = (agent: typeof tools[number], dragHandle?: React.ReactNode) => (
     <div
       className={cn(
-        "group relative flex flex-col gap-1.5 rounded-[6px] border px-3 py-2.5 transition-colors",
+        "skills-agent-card group relative flex flex-col gap-1.5 border transition-colors",
         agent.installed && agent.enabled
           ? "border-border bg-surface"
           : agent.installed
@@ -804,20 +804,14 @@ export function Settings() {
               type="button"
               role="switch"
               aria-checked={agent.enabled}
+              aria-label={agent.display_name}
               onClick={() => handleToggleTool(agent.key, !agent.enabled)}
               disabled={togglingTools.has(agent.key)}
               title={agent.enabled ? t("settings.disableAgent") : t("settings.enableAgent")}
-              className={cn(
-                "relative inline-flex h-4 w-7 shrink-0 items-center rounded-full outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent",
-                agent.enabled ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-600",
-                togglingTools.has(agent.key) ? "cursor-wait opacity-60" : "cursor-pointer"
-              )}
+              className="skills-agent-toggle"
             >
               <span
-                className={cn(
-                  "inline-flex h-3 w-3 items-center justify-center rounded-full bg-white shadow transition-transform",
-                  agent.enabled ? "translate-x-3.5" : "translate-x-0.5"
-                )}
+                className="skills-agent-toggle-thumb"
               >
                 {togglingTools.has(agent.key) && (
                   <Loader2 className="h-2 w-2 animate-spin text-muted" />
@@ -1033,7 +1027,7 @@ export function Settings() {
   );
 
   return (
-    <div className="app-page app-page-narrow">
+    <div className="app-page app-page-narrow skills-settings">
       <div className="app-page-header">
         <h1 className="app-page-title flex items-center gap-2">
           <Settings2 className="w-4 h-4 text-accent" />
@@ -1043,7 +1037,7 @@ export function Settings() {
 
       <div className="space-y-6">
         {/* Agent status */}
-        <section>
+        <section className="skills-settings-agents">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="app-section-title">

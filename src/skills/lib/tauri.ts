@@ -614,7 +614,7 @@ export const reorderPresetSkills = (presetId: string, skillIds: string[]) =>
 export const getProjects = () => invoke<Project[]>("get_projects");
 
 export const addProject = (path: string) =>
-  invoke<Project>("add_project", { path });
+  invoke<Project>("skills_add_project", { path });
 
 export const addLinkedWorkspace = (name: string, path: string, disabledPath?: string) =>
   invoke<Project>("add_linked_workspace", {
@@ -624,7 +624,7 @@ export const addLinkedWorkspace = (name: string, path: string, disabledPath?: st
   });
 
 export const removeProject = (id: string) =>
-  invoke<void>("remove_project", { id });
+  invoke<void>("skills_remove_project", { id });
 
 export const scanProjects = (root: string) =>
   invoke<string[]>("scan_projects", { root });

@@ -125,7 +125,7 @@ function SkillsContent() {
 
   const view = (() => {
     switch (tab) {
-      case "install": return <InstallSkills />;
+      case "install": return <InstallSkills embedded onOpenLibrary={() => setTab("library")} />;
       case "settings": return <Settings />;
       case "dashboard": return <Dashboard />;
       case "projects": return <SkillsProjects />;

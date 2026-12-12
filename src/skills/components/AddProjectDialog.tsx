@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 import { X, FolderOpen, Search, Check } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
@@ -46,8 +47,8 @@ export function AddProjectDialog({ open, onClose, onAdded }: Props) {
       await api.addProject(dir as string);
       await onAdded();
       onClose();
-    } catch {
-      // error handled by toast in parent
+    } catch (error) {
+      toast.error(String(error))
     } finally {
       setAdding(false);
     }
@@ -64,6 +65,8 @@ export function AddProjectDialog({ open, onClose, onAdded }: Props) {
       setScanResults(results);
       setSelected(new Set(results));
       setScanned(true);
+    } catch (error) {
+      toast.error(String(error));
     } finally {
       setScanning(false);
     }
@@ -108,8 +111,8 @@ export function AddProjectDialog({ open, onClose, onAdded }: Props) {
       await api.addLinkedWorkspace(linkedName.trim(), linkedPath.trim());
       await onAdded();
       onClose();
-    } catch {
-      // error handled by toast in parent
+    } catch (error) {
+      toast.error(String(error))
     } finally {
       setAdding(false);
     }

@@ -42,7 +42,7 @@ const MARKET_SEARCH_DEBOUNCE_MS = 450;
 const MARKET_SEARCH_CACHE_TTL_MS = 120_000;
 const MARKET_SEARCH_CACHE_MAX_ENTRIES = 150;
 
-export function InstallSkills() {
+export function InstallSkills({ embedded = false, onOpenLibrary }: { embedded?: boolean; onOpenLibrary?: () => void } = {}) {
   const { t } = useTranslation();
   const { refreshPresets, refreshManagedSkills, managedSkills, openSkillDetailById } = useApp();
   const navigate = useNavigate();
@@ -107,8 +107,9 @@ export function InstallSkills() {
     if (skill) {
       openSkillDetailById(skill.id);
     }
-    navigate("/my-skills");
-  }, [navigate, openSkillDetailById]);
+    if (onOpenLibrary) onOpenLibrary();
+    else navigate("/my-skills");
+  }, [navigate, onOpenLibrary, openSkillDetailById]);
 
   const pruneMarketSearchCache = useCallback(() => {
     const now = Date.now();
@@ -177,15 +178,19 @@ export function InstallSkills() {
   }, [resetSourceOverflowState, sourceOverflowOpen]);
 
   useEffect(() => {
-    const tab = searchParams.get("tab");
+    const tab = searchParams.get(embedded ? "skillInstallTab" : "tab");
     if (tab === "market" || tab === "local" || tab === "git") {
       setActiveTab(tab);
     }
-  }, [searchParams]);
+  }, [embedded, searchParams]);
 
   const switchTab = (tab: "market" | "local" | "git") => {
     setActiveTab(tab);
-    setSearchParams({ tab });
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set(embedded ? "skillInstallTab" : "tab", tab);
+      return next;
+    }, { replace: embedded });
   };
 
   const runScan = useCallback(async () => {
@@ -288,10 +293,10 @@ export function InstallSkills() {
   }, [activeTab, debouncedMarketQuery, marketReloadKey, marketSearchLimit, marketTab, pruneMarketSearchCache, t]);
 
   useEffect(() => {
-    if (activeTab === "local" && !scanResult && !scanLoading) {
+    if (activeTab === "local" && !scanResult && !scanLoading && !localError) {
       runScan();
     }
-  }, [activeTab, scanLoading, scanResult, runScan]);
+  }, [activeTab, scanLoading, scanResult, localError, runScan]);
 
   const installLocalSource = async (sourcePath: string) => {
     const name = sourcePath.split("/").pop() || sourcePath;
@@ -716,7 +721,7 @@ export function InstallSkills() {
   }, [sourceFocusedIndex]);
 
   return (
-    <div className="app-page gap-4">
+    <div className="app-page skills-install gap-4">
       <div className="app-page-header border-b-0 pb-0">
         <h1 className="app-page-title mb-4">{t("install.title")}</h1>
         <div className="flex gap-1 border-b border-border-subtle">
@@ -731,6 +736,7 @@ export function InstallSkills() {
               <button
                 key={tab.id}
                 onClick={() => switchTab(tab.id)}
+                aria-pressed={isActive}
                 className={cn(
                   "mr-4 flex items-center gap-1.5 border-b-2 px-1 pb-1.5 text-[13px] font-medium transition-colors outline-none",
                   isActive
