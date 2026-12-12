@@ -444,6 +444,38 @@ mod tests {
         assert!(!StreamCheckService::should_retry("Reachable"));
     }
 
+    #[tokio::test]
+    async fn probe_reachability_uses_real_http_and_distinguishes_connection_failure() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            drop(listener);
+            let mut request = [0; 1024];
+            let n = stream.read(&mut request).await.unwrap();
+            assert!(request[..n].starts_with(b"GET "));
+            stream
+                .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .await
+                .unwrap();
+        });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let timeout = std::time::Duration::from_secs(3);
+        let response = StreamCheckService::probe_reachability(&client, &url, timeout, None).await;
+        server.await.unwrap();
+        let result = StreamCheckService::build_result(response, 5, 6000);
+        assert!(result.success);
+        assert_eq!(result.http_status, Some(401));
+
+        let response = StreamCheckService::probe_reachability(&client, &url, timeout, None).await;
+        let result = StreamCheckService::build_result(response, 5, 6000);
+        assert!(!result.success);
+        assert_eq!(result.status, HealthStatus::Failed);
+        assert!(result.http_status.is_none());
+    }
+
     #[test]
     fn test_build_result_any_http_status_is_reachable() {
         // 任何 HTTP 状态码都算可达（success=true）

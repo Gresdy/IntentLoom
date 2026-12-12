@@ -8,7 +8,7 @@ use crate::skills::core::{
     error::AppError,
     scenario_service,
     skill_store::SkillStore,
-    sync_engine, sync_metadata, tool_adapters,
+    sync_metadata, tool_adapters,
     tool_service,
 };
 use serde::Serialize;
@@ -97,18 +97,7 @@ pub async fn unsync_skill_from_tool(
     let store = store.inner().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let outcome = (|| -> Result<(), AppError> {
-            let targets = store
-                .get_targets_for_skill(&skill_id)
-                .map_err(AppError::db)?;
-
-            if let Some(target) = targets.iter().find(|t| t.tool == tool) {
-                let target_path = PathBuf::from(&target.target_path);
-                sync_engine::remove_target(&target_path).ok();
-            }
-
-            store
-                .delete_target(&skill_id, &tool)
-                .map_err(AppError::db)?;
+            store.remove_deployed_target(&skill_id, &tool)?;
 
             if let Ok(Some(active_id)) = store.get_active_scenario_id() {
                 let skill_ids = store
@@ -270,12 +259,6 @@ pub async fn set_skill_tool_toggle(
             }
         }
 
-        sync_metadata::with_repo_lock("set skill tool toggle", || {
-            store.set_scenario_skill_tool_enabled(&preset_id, &skill_id, &tool, enabled)?;
-            sync_metadata::write_all_from_db_unlocked(&store)
-        })
-        .map_err(AppError::db)?;
-
         let is_active = store
             .get_active_scenario_id()
             .map_err(AppError::db)?
@@ -285,18 +268,15 @@ pub async fn set_skill_tool_toggle(
             if enabled {
                 sync_skill_to_tool_internal(&store, &skill_id, &tool)?;
             } else {
-                let targets = store
-                    .get_targets_for_skill(&skill_id)
-                    .map_err(AppError::db)?;
-                if let Some(target) = targets.iter().find(|target| target.tool == tool) {
-                    // Safe because the app currently guarantees a single active scenario.
-                    sync_engine::remove_target(&PathBuf::from(&target.target_path)).ok();
-                }
-                store
-                    .delete_target(&skill_id, &tool)
-                    .map_err(AppError::db)?;
+                store.remove_deployed_target(&skill_id, &tool)?;
             }
         }
+
+        sync_metadata::with_repo_lock("set skill tool toggle", || {
+            store.set_scenario_skill_tool_enabled(&preset_id, &skill_id, &tool, enabled)?;
+            sync_metadata::write_all_from_db_unlocked(&store)
+        })
+        .map_err(AppError::db)?;
 
         Ok(())
     })

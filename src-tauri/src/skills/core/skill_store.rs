@@ -1,13 +1,13 @@
 #![allow(dead_code)]
 
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 use super::audit_log::{AuditDraft, AuditEntry, MAX_ENTRIES as AUDIT_MAX_ENTRIES};
-use super::crypto;
+use super::{crypto, error::AppError, sync_engine};
 
 /// Settings keys whose values are encrypted at rest with AES-256-GCM.
 const SENSITIVE_KEYS: &[&str] = &["proxy_url", "git_backup_remote_url"];
@@ -492,6 +492,41 @@ impl SkillStore {
             params![skill_id, tool],
         )?;
         Ok(())
+    }
+
+    /// Keep a shared deployment until the last adapter referencing it is removed.
+    pub fn remove_deployed_target(&self, skill_id: &str, tool: &str) -> Result<(), AppError> {
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(AppError::db)?;
+        let target_path: Option<String> = transaction
+            .query_row(
+                "SELECT target_path FROM skill_targets WHERE skill_id = ?1 AND tool = ?2",
+                params![skill_id, tool],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(AppError::db)?;
+        if let Some(path) = target_path {
+            let references: i64 = transaction
+                .query_row(
+                    "SELECT COUNT(*) FROM skill_targets WHERE target_path = ?1",
+                    [&path],
+                    |row| row.get(0),
+                )
+                .map_err(AppError::db)?;
+            if references == 1 {
+                sync_engine::remove_target(std::path::Path::new(&path)).map_err(AppError::io)?;
+            }
+            transaction
+                .execute(
+                    "DELETE FROM skill_targets WHERE skill_id = ?1 AND tool = ?2",
+                    params![skill_id, tool],
+                )
+                .map_err(AppError::db)?;
+        }
+        transaction.commit().map_err(AppError::db)
     }
 
     // ── Discovered Skills ──

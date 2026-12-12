@@ -392,6 +392,37 @@ mod tests {
 
     #[test]
     #[serial]
+    fn failed_live_write_keeps_the_previous_active_provider() {
+        with_test_home(|state, _| {
+            let app = AppType::Codex;
+            let first = Provider::with_id(
+                "original".into(), "Original".into(),
+                codex_settings("https://original.example/v1", "fixture-original"), None,
+            );
+            let second = Provider::with_id(
+                "next".into(), "Next".into(),
+                codex_settings("https://next.example/v1", "fixture-next"), None,
+            );
+            ProviderService::add(state, app.clone(), first, false).unwrap();
+            ProviderService::add(state, app.clone(), second, false).unwrap();
+            ProviderService::switch(state, app.clone(), "next").unwrap();
+            assert_eq!(ProviderService::current(state, app.clone()).unwrap(), "next");
+            let before = read_live_settings(app.clone()).unwrap();
+
+            // Older stored or imported providers may not have passed form validation.
+            let broken = Provider::with_id(
+                "broken".into(), "Broken".into(), json!({ "config": "" }), None,
+            );
+            state.db.save_provider(app.as_str(), &broken).unwrap();
+            assert!(ProviderService::switch(state, app.clone(), "broken").is_err());
+            assert_eq!(ProviderService::current(state, app.clone()).unwrap(), "next");
+            assert_eq!(state.db.get_current_provider(app.as_str()).unwrap().as_deref(), Some("next"));
+            assert_eq!(read_live_settings(app).unwrap(), before);
+        });
+    }
+
+    #[test]
+    #[serial]
     fn add_clears_usage_credentials_that_match_provider_config() {
         with_test_home(|state, _| {
             let provider = codex_provider_with_usage(
@@ -2068,9 +2099,9 @@ impl ProviderService {
     /// 3. If takeover mode active: hot-switch proxy target and refresh proxy-safe Live labels
     /// 4. If normal mode:
     ///    a. **Backfill mechanism**: Backfill current live config to current provider
-    ///    b. Update local settings current_provider_xxx (device-level)
-    ///    c. Update database is_current (as default for new devices)
-    ///    d. Write target provider config to live files
+    ///    b. Write target provider config to live files
+    ///    c. Update local settings current_provider_xxx (device-level)
+    ///    d. Update database is_current (as default for new devices)
     ///    e. Sync MCP configuration
     pub fn switch(state: &AppState, app_type: AppType, id: &str) -> Result<SwitchResult, AppError> {
         // Check if provider exists
@@ -2234,17 +2265,13 @@ impl ProviderService {
             }
         }
 
-        // Additive mode apps skip setting is_current (no such concept)
-        if !app_type.is_additive_mode() {
-            // Update local settings (device-level, takes priority)
-            crate::cc_switch::settings::set_current_provider(&app_type, Some(id))?;
+        // Keep the current provider unchanged when its replacement cannot be written.
+        write_live_with_common_config(state.db.as_ref(), &app_type, provider)?;
 
-            // Update database is_current (as default for new devices)
+        if !app_type.is_additive_mode() {
+            crate::cc_switch::settings::set_current_provider(&app_type, Some(id))?;
             state.db.set_current_provider(app_type.as_str(), id)?;
         }
-
-        // Sync to live (write_gemini_live handles security flag internally for Gemini)
-        write_live_with_common_config(state.db.as_ref(), &app_type, provider)?;
 
         // Hermes is additive, so "switching" doesn't overwrite a live config file
         // — we instead update the top-level `model:` section to point at this

@@ -702,6 +702,28 @@ fn log_reimport_outcome(
     store.log_audit(draft);
 }
 
+fn install_local_skill(
+    store: &SkillStore,
+    source_path: &str,
+    name: Option<&str>,
+) -> Result<(String, String), AppError> {
+    let metadata = InstallSourceMetadata {
+        source_type: "local".into(),
+        source_ref: Some(source_path.to_owned()),
+        source_ref_resolved: None,
+        source_subpath: None,
+        source_branch: None,
+        source_revision: None,
+        remote_revision: None,
+        update_status: "local_only".into(),
+    };
+    let _lock = RepoLock::acquire_foreground("install local skill").map_err(AppError::db)?;
+    let result = installer::install_from_local(Path::new(source_path), name).map_err(AppError::io)?;
+    // Adding a skill to a preset is a separate user action.
+    let skill_id = store_installed_skill_unlocked(store, &result, &metadata, None)?;
+    Ok((skill_id, result.name))
+}
+
 #[tauri::command]
 pub async fn install_local(
     source_path: String,
@@ -710,28 +732,7 @@ pub async fn install_local(
 ) -> Result<(), AppError> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let outcome = (|| -> Result<(String, String), AppError> {
-            let path = PathBuf::from(&source_path);
-            let metadata = InstallSourceMetadata {
-                source_type: "local".to_string(),
-                source_ref: Some(source_path.clone()),
-                source_ref_resolved: None,
-                source_subpath: None,
-                source_branch: None,
-                source_revision: None,
-                remote_revision: None,
-                update_status: "local_only".to_string(),
-            };
-            let _lock = RepoLock::acquire_foreground("install local skill").map_err(AppError::db)?;
-            let result =
-                installer::install_from_local(&path, name.as_deref()).map_err(AppError::io)?;
-            let skill_name = result.name.clone();
-            // Install only adds the skill to the central library; preset
-            // membership is an explicit action (see issue #213).
-            let skill_id =
-                store_installed_skill_unlocked(&store, &result, &metadata, None)?;
-            Ok((skill_id, skill_name))
-        })();
+        let outcome = install_local_skill(&store, &source_path, name.as_deref());
         log_install_outcome(&store, "local", outcome.as_ref());
         outcome.map(|_| ())
     })
@@ -2360,6 +2361,82 @@ mod tests {
             last_checked_at: None,
             last_check_error: None,
         }
+    }
+
+    #[test]
+    fn local_skill_install_sync_and_removal_preserve_shared_agent_directory() {
+        use crate::skills::core::{scenario_service, tool_adapters::CustomToolDef};
+
+        let repo = test_repo();
+        let source = repo._tmp.path().join("example-skill");
+        fs::create_dir(&source).unwrap();
+        let doc = "---\nname: example-skill\ndescription: A local test skill\n---\nSample instructions.";
+        fs::write(source.join("SKILL.md"), doc).unwrap();
+
+        let (id, name) = install_local_skill(&repo.store, source.to_str().unwrap(), None).unwrap();
+        assert_eq!(name, "example-skill");
+        let installed = repo.store.get_skill_by_id(&id).unwrap().unwrap();
+        let central_manifest = Path::new(&installed.central_path).join("SKILL.md");
+        assert_eq!(fs::read_to_string(&central_manifest).unwrap(), doc);
+        assert_eq!(
+            install_local_skill(&repo.store, source.to_str().unwrap(), None).unwrap().0,
+            id,
+        );
+
+        let target = repo._tmp.path().join("agent-skills");
+        fs::create_dir(&target).unwrap();
+        let agents = ["fixture-one", "fixture-two"].map(|key| CustomToolDef {
+            key: key.into(),
+            display_name: key.into(),
+            skills_dir: target.to_str().unwrap().to_owned(),
+            project_relative_skills_dir: None,
+            category: Default::default(),
+        });
+        repo.store.set_setting("custom_tools", &serde_json::to_string(&agents).unwrap()).unwrap();
+        repo.store.set_setting("sync_mode", "copy").unwrap();
+
+        for agent in &agents {
+            scenario_service::sync_single_skill_to_tool(&repo.store, &id, &agent.key).unwrap();
+        }
+        let deployed_manifest = target.join("example-skill/SKILL.md");
+        assert_eq!(fs::read_to_string(&deployed_manifest).unwrap(), doc);
+
+        repo.store.remove_deployed_target(&id, &agents[0].key).unwrap();
+        assert_eq!(repo.store.get_targets_for_skill(&id).unwrap().len(), 1);
+        assert!(deployed_manifest.is_file());
+
+        scenario_service::apply_skills_to_tools(
+            &repo.store, &[id.clone()], &[agents[1].key.clone()], scenario_service::BatchApplyMode::Remove,
+        ).unwrap();
+        assert!(repo.store.get_targets_for_skill(&id).unwrap().is_empty());
+        assert!(!deployed_manifest.exists());
+        assert_eq!(fs::read_to_string(central_manifest).unwrap(), doc);
+        assert_eq!(fs::read_to_string(source.join("SKILL.md")).unwrap(), doc);
+    }
+
+    #[test]
+    fn failed_skill_removal_preserves_deployment_record() {
+        let repo = test_repo();
+        let skill_dir = write_skill_dir("sample");
+        repo.store.insert_skill(&sample_skill("sample", "sample", &skill_dir)).unwrap();
+        let blocker = repo._tmp.path().join("blocker");
+        fs::write(&blocker, "not a directory").unwrap();
+        let invalid_path = blocker.join("target");
+        repo.store.insert_target(&SkillTargetRecord {
+            id: "failed-target".into(),
+            skill_id: "sample".into(),
+            tool: "fixture".into(),
+            target_path: invalid_path.to_str().unwrap().into(),
+            mode: "copy".into(),
+            status: "ok".into(),
+            synced_at: None,
+            last_error: None,
+            source_hash: None,
+        }).unwrap();
+        let error = repo.store.remove_deployed_target("sample", "fixture").unwrap_err();
+        assert_eq!(error.kind, crate::skills::core::error::ErrorKind::Io);
+        assert_eq!(repo.store.get_targets_for_skill("sample").unwrap().len(), 1);
+        assert_eq!(fs::read_to_string(blocker).unwrap(), "not a directory");
     }
 
     #[test]

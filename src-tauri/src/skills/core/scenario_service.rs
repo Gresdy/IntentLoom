@@ -586,7 +586,7 @@ pub enum BatchApplyMode {
 /// Remove mode handles shared physical paths: a `target_path` may be referenced
 /// by multiple `(skill_id, tool)` records when several tools resolve to the same
 /// skills directory. The filesystem path is only removed when no remaining
-/// `skill_targets` row references it after the batch deletions, so removing one
+/// `skill_targets` row references it, so removing one
 /// preset's tools never wipes another tool's still-active files.
 pub fn apply_skills_to_tools(
     store: &SkillStore,
@@ -692,71 +692,20 @@ fn apply_remove(
     skill_ids: &[String],
     tool_keys: &[String],
 ) -> Result<(), AppError> {
-    let tool_set: HashSet<&String> = tool_keys.iter().collect();
-
-    let mut to_delete: Vec<(String, String, PathBuf)> = Vec::new();
+    let selected_tools: HashSet<&str> = tool_keys.iter().map(String::as_str).collect();
+    let mut failure = None;
     for skill_id in skill_ids {
-        let targets = store.get_targets_for_skill(skill_id).unwrap_or_default();
+        let targets = store.get_targets_for_skill(skill_id).map_err(AppError::db)?;
         for target in targets {
-            if tool_set.contains(&target.tool) {
-                to_delete.push((
-                    skill_id.clone(),
-                    target.tool.clone(),
-                    PathBuf::from(&target.target_path),
-                ));
+            if selected_tools.contains(target.tool.as_str()) {
+                if let Err(error) = store.remove_deployed_target(skill_id, &target.tool) {
+                    log::warn!("Could not remove skill {skill_id} from {}: {error}", target.tool);
+                    failure.get_or_insert(error);
+                }
             }
         }
     }
-
-    if to_delete.is_empty() {
-        return Ok(());
-    }
-
-    // Phase 1: drop the DB rows first so the post-delete recount below sees
-    // the new ground truth when deciding which filesystem paths to keep.
-    for (skill_id, tool, _) in &to_delete {
-        if let Err(e) = store.delete_target(skill_id, tool) {
-            log::warn!(
-                "apply_skills_to_tools(Remove): failed to delete target record for skill {skill_id} / {tool}: {e}"
-            );
-        }
-    }
-
-    // Phase 2: gather the paths the batch wanted to remove, then keep any path
-    // a remaining (skill_id, tool) row still points at. This prevents wiping a
-    // directory another adapter is sharing.
-    let candidate_paths: HashSet<PathBuf> = to_delete.iter().map(|(_, _, p)| p.clone()).collect();
-    let still_referenced: HashSet<PathBuf> = store
-        .get_all_targets()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|t| PathBuf::from(&t.target_path))
-        .collect();
-
-    let mut removed = 0usize;
-    for path in candidate_paths {
-        if still_referenced.contains(&path) {
-            log::debug!(
-                "apply_skills_to_tools(Remove): keeping {} (still referenced by another target)",
-                path.display()
-            );
-            continue;
-        }
-        if let Err(e) = sync_engine::remove_target(&path) {
-            log::warn!(
-                "apply_skills_to_tools(Remove): failed to remove {}: {e}",
-                path.display()
-            );
-        } else {
-            removed += 1;
-        }
-    }
-
-    log::info!(
-        "apply_skills_to_tools(Remove): pairs={} fs_removed={removed}",
-        to_delete.len(),
-    );
-    Ok(())
+    failure.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
