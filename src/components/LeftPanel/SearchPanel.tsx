@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { useProjectStore } from "@/stores/useProjectStore";
@@ -11,8 +11,8 @@ interface SearchResults {
 export function SearchPanel() {
   const projects = useProjectStore((state) => state.projects);
   const selected = useProjectStore((state) => state.selectedProjectId);
-  const [projectId, setProjectId] = useState(selected ?? "");
-  const project = projects.find((item) => item.id === projectId) ?? projects[0];
+  const selectProject = useProjectStore((state) => state.selectProject);
+  const project = projects.find((item) => item.id === selected) ?? projects[0];
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<SearchResults>();
   const [error, setError] = useState("");
@@ -24,6 +24,8 @@ export function SearchPanel() {
     setError("");
     setResult(undefined);
   }
+
+  useEffect(clearResult, [project?.path]);
 
   async function search() {
     if (!query.trim() || !project || searching) return;
@@ -48,7 +50,7 @@ export function SearchPanel() {
       </header>
       {project ? (
         <form className="search-panel__form" onSubmit={(event) => { event.preventDefault(); void search(); }}>
-          <select aria-label="搜索项目" value={project.id} onChange={(event) => { setProjectId(event.target.value); clearResult(); }}>
+          <select aria-label="搜索项目" value={project.id} onChange={(event) => selectProject(event.target.value)}>
             {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <label className="session-manager__search">

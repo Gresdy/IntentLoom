@@ -1869,6 +1869,20 @@ body {
 
 .chip:hover { border-color: var(--accent); color: var(--fg); }
 
+.chip--icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  flex: none;
+  justify-content: center;
+  border-radius: var(--radius-md);
+}
+
+.chip--icon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;
@@ -6074,6 +6088,8 @@ body {
    ═══════════════════════════════════════════ */
 
 .markdown-view {
+  min-width: 0;
+  overflow-wrap: anywhere;
   line-height: 1.6;
 }
 
@@ -6085,11 +6101,12 @@ body {
   margin-bottom: 0;
 }
 
-.markdown-view code {
+.markdown-view code { font-family: var(--mono); }
+
+.markdown-view :not(pre) > code {
   background-color: var(--bg-soft);
   padding: 2px 6px;
   border-radius: 4px;
-  font-family: var(--mono);
   font-size: 0.9em;
 }
 
@@ -6102,10 +6119,27 @@ body {
   margin: 8px 0;
 }
 
-.markdown-view pre code {
-  background: none;
-  padding: 0;
-  font-size: 13px;
+.markdown-view pre code { font-size: 13px; }
+
+.markdown-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 8px 0;
+}
+
+.markdown-view table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.markdown-view :is(th, td) {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+}
+
+.markdown-view th {
+  background: var(--bg-soft);
+  font-weight: 600;
 }
 
 .markdown-view blockquote {

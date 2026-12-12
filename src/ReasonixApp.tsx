@@ -115,6 +115,8 @@ function isNavKey(value: string | null): value is NavKey {
   );
 }
 
+const MEMORY_VIEW_KEY = "intentloom.memoryView";
+
 const PANEL_TITLES: Record<NavKey, string> = {
   chat: "聊天",
   automation: "自动化",
@@ -371,6 +373,9 @@ export const ReasonixApp: React.FC = () => {
         next.delete("panel");
       } else if (key === "settings") {
         next.set("view", "settings");
+      } else if (key === "memory") {
+        next.set("panel", "memory");
+        if (safeStorageGet(MEMORY_VIEW_KEY) === "sources") next.set("memoryView", "sources");
       } else if (key === "knowledge") {
         // 知识库是侧栏一级入口 —— 跟自动化 / 项目管理一样直接走
         // `?panel=knowledge`，在主页面渲染 KnowledgeBasePanel。
@@ -633,8 +638,19 @@ export const ReasonixApp: React.FC = () => {
         />;
       case "memory": {
         const session = searchParams.get("localSession") ?? undefined;
-        const sources = searchParams.get("memoryView") === "sources";
-        return <MemoryPanel key={session ?? (sources ? "sources" : "memory")} initialSession={session} openSources={sources} />;
+        const memoryView = session || searchParams.get("memoryView") === "sources" ? "sources" : "brain";
+        return <MemoryPanel
+          initialSession={session}
+          view={memoryView}
+          onViewChange={(view) => {
+            safeStorageSet(MEMORY_VIEW_KEY, view);
+            if (view === memoryView) return;
+            const next = new URLSearchParams(searchParams);
+            next.set("memoryView", view);
+            next.delete("localSession");
+            setSearchParams(next);
+          }}
+        />;
       }
       case "knowledge":
         return (

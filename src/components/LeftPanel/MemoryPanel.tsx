@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Brain, Plus, Search, Trash2 } from "lucide-react";
 import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
 import { AgentMemorySources, MEMORY_CATEGORIES, agentName, type MemoryCategory, type MemorySource } from "./AgentMemorySources";
@@ -19,9 +19,17 @@ function loadMemories(): Memory[] {
   }
 }
 
-export function MemoryPanel({ initialSession, openSources }: { initialSession?: string; openSources?: boolean } = {}) {
-  const [view, setView] = useState<"brain" | "sources">(initialSession || openSources ? "sources" : "brain");
-  const [sourcesOpened, setSourcesOpened] = useState(Boolean(initialSession || openSources));
+export type MemoryView = "brain" | "sources";
+
+export function MemoryPanel({ initialSession, view, onViewChange }: {
+  initialSession?: string;
+  view: MemoryView;
+  onViewChange: (view: MemoryView) => void;
+}) {
+  const [sourcesOpened, setSourcesOpened] = useState(view === "sources");
+  useEffect(() => {
+    if (view === "sources") setSourcesOpened(true);
+  }, [view]);
   const [category, setCategory] = useState<MemoryCategory | "">("");
   const [memories, setMemories] = useState(loadMemories);
   const [query, setQuery] = useState("");
@@ -56,12 +64,12 @@ export function MemoryPanel({ initialSession, openSources }: { initialSession?: 
 
   return <div className="memory-workspace">
     <div className="memory-view-switch" role="group" aria-label="记忆视图">
-      <button type="button" aria-pressed={view === "brain"} onClick={() => setView("brain")}><Brain size={16} /> 记忆大脑</button>
-      <button type="button" aria-pressed={view === "sources"} onClick={() => { setSourcesOpened(true); setView("sources"); }}>本地 Agent 来源</button>
+      <button type="button" aria-pressed={view === "brain"} onClick={() => onViewChange("brain")}><Brain size={16} /> 记忆大脑</button>
+      <button type="button" aria-pressed={view === "sources"} onClick={() => onViewChange("sources")}>本地 Agent 来源</button>
     </div>
-    {sourcesOpened && <div hidden={view !== "sources"}><AgentMemorySources initialSession={initialSession} onCapture={(capture) => {
+    {(sourcesOpened || view === "sources") && <div hidden={view !== "sources"}><AgentMemorySources initialSession={initialSession} onCapture={(capture) => {
       select({ id: crypto.randomUUID(), ...capture });
-      setView("brain");
+      onViewChange("brain");
     }} /></div>}
     <div hidden={view !== "brain"}><div className="memory-panel">
     <section className="memory-list" aria-label="记忆列表">

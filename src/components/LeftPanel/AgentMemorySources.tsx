@@ -87,6 +87,17 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
   }, [revision]);
 
   useEffect(() => {
+    if (!initialSession) return;
+    setKind("sessions");
+    setAgent("");
+    setSearch("");
+    setSelectedId(undefined);
+    setMessagePage(1);
+    setSuggestionsOnly(false);
+    setPendingSession(initialSession);
+  }, [initialSession]);
+
+  useEffect(() => {
     if (!sessionList.value || !pendingSession) return;
     const index = sessionList.value.findIndex((session) => session.id === pendingSession);
     if (index >= 0) {
