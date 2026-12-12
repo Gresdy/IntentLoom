@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useThemeStore, ACCENT_COLORS_LIST, FONT_SIZE_OPTIONS } from "../../stores/useThemeStore";
+import { useDialogDrag } from "@/hooks/useDialogDrag";
 import { ModelPanel } from "./ModelPanel";
 
 // Heavy panels (originally lazy-loaded behind the sidebar popup) are
@@ -84,6 +85,7 @@ export function SettingsDrawer({
   onResumeSession,
   onDeleteSession,
 }: SettingsDrawerProps) {
+  const { translate, ...dragHandlers } = useDialogDrag<HTMLElement>();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "appearance");
   const { mode, setMode, accentColor, setAccentColor, fontSize, setFontSize } = useThemeStore();
 
@@ -140,14 +142,14 @@ export function SettingsDrawer({
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
-      <aside className="drawer drawer--wide" onClick={(e) => e.stopPropagation()}>
+      <aside className="drawer drawer--wide" role="dialog" aria-label="设置" style={{ translate }} {...dragHandlers} onClick={(e) => e.stopPropagation()}>
         {/* 头部 */}
-        <header className="drawer__head">
+        <header className="drawer__head" data-dialog-drag-handle>
           <div className="drawer__title flex items-center gap-2">
             <SettingsIcon size={16} />
             设置
           </div>
-          <button className="chip" onClick={onClose}>
+          <button className="chip" aria-label="关闭设置" onClick={onClose}>
             <X size={14} />
           </button>
         </header>
@@ -174,7 +176,7 @@ export function SettingsDrawer({
             ))}
           </nav>
 
-          <div className="settings-content">
+          <div className={`settings-content${activeTab === "model" ? " settings-content--model" : ""}`}>
             {activeTab === "appearance" && (
               <AppearanceSettings
                 mode={mode}

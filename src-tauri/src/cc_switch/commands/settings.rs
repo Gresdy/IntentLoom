@@ -241,8 +241,8 @@ pub async fn cc_switch_install_update_and_restart(app: AppHandle) -> Result<bool
         // 因此清理只能放在 install 前执行，且必须显式移除托盘图标。
         crate::cc_switch::save_window_state_before_exit(&app);
         crate::cc_switch::cleanup_before_exit(&app).await;
-        crate::cc_switch::remove_tray_icon_before_exit(&app);
-        crate::cc_switch::destroy_single_instance_lock(&app);
+        drop(app.remove_tray_by_id(crate::cc_switch::tray::TRAY_ID));
+        tauri_plugin_single_instance::destroy(&app);
         tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
         if let Err(e) = update.install(bytes) {
             return Err(format!(

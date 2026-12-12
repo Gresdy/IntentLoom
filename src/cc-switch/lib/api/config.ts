@@ -9,7 +9,7 @@ export type AppType = "claude" | "codex" | "gemini" | "omo" | "omo_slim";
  * @deprecated 使用 getCommonConfigSnippet('claude') 替代
  */
 export async function getClaudeCommonConfigSnippet(): Promise<string | null> {
-  return invoke<string | null>("get_claude_common_config_snippet");
+  return invoke<string | null>("cc_switch_get_claude_common_config_snippet");
 }
 
 /**
@@ -21,7 +21,7 @@ export async function getClaudeCommonConfigSnippet(): Promise<string | null> {
 export async function setClaudeCommonConfigSnippet(
   snippet: string,
 ): Promise<void> {
-  return invoke("set_claude_common_config_snippet", { snippet });
+  return invoke("cc_switch_set_claude_common_config_snippet", { snippet });
 }
 
 /**
@@ -32,7 +32,7 @@ export async function setClaudeCommonConfigSnippet(
 export async function getCommonConfigSnippet(
   appType: AppType,
 ): Promise<string | null> {
-  return invoke<string | null>("get_common_config_snippet", { appType });
+  return invoke<string | null>("cc_switch_get_common_config_snippet", { appType });
 }
 
 /**
@@ -45,7 +45,7 @@ export async function setCommonConfigSnippet(
   appType: AppType,
   snippet: string,
 ): Promise<void> {
-  return invoke("set_common_config_snippet", { appType, snippet });
+  return invoke("cc_switch_set_common_config_snippet", { appType, snippet });
 }
 
 /**
@@ -73,5 +73,5 @@ export async function extractCommonConfigSnippet(
     args.settingsConfig = settingsConfig;
   }
 
-  return invoke<string>("extract_common_config_snippet", args);
+  return invoke<string>("cc_switch_extract_common_config_snippet", args);
 }

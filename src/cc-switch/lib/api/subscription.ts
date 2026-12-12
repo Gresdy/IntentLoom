@@ -3,7 +3,7 @@ import type { SubscriptionQuota } from "@cc-switch/types/subscription";
 
 export const subscriptionApi = {
   getQuota: (tool: string): Promise<SubscriptionQuota> =>
-    invoke("get_subscription_quota", { tool }),
+    invoke("cc_switch_get_subscription_quota", { tool }),
   getCodexOauthQuota: (accountId: string | null): Promise<SubscriptionQuota> =>
     invoke("get_codex_oauth_quota", { accountId }),
   getCodingPlanQuota: (
@@ -13,7 +13,7 @@ export const subscriptionApi = {
     accessKeyId?: string,
     secretAccessKey?: string,
   ): Promise<SubscriptionQuota> =>
-    invoke("get_coding_plan_quota", {
+    invoke("cc_switch_get_coding_plan_quota", {
       baseUrl,
       apiKey,
       accessKeyId,
@@ -23,5 +23,5 @@ export const subscriptionApi = {
     baseUrl: string,
     apiKey: string,
   ): Promise<import("@cc-switch/types").UsageResult> =>
-    invoke("get_balance", { baseUrl, apiKey }),
+    invoke("cc_switch_get_balance", { baseUrl, apiKey }),
 };

@@ -20,7 +20,7 @@ import type { TemplateType } from "@cc-switch/config/constants";
 export const usageApi = {
   // Provider usage script methods
   query: async (providerId: string, appId: AppId): Promise<UsageResult> => {
-    return invoke("queryProviderUsage", { providerId, app: appId });
+    return invoke("cc_switch_queryProviderUsage", { providerId, app: appId });
   },
 
   testScript: async (
@@ -34,7 +34,7 @@ export const usageApi = {
     userId?: string,
     templateType?: TemplateType,
   ): Promise<UsageResult> => {
-    return invoke("testUsageScript", {
+    return invoke("cc_switch_testUsageScript", {
       providerId,
       app: appId,
       scriptCode,
@@ -55,7 +55,7 @@ export const usageApi = {
     providerName?: string,
     model?: string,
   ): Promise<UsageSummary> => {
-    return invoke("get_usage_summary", {
+    return invoke("cc_switch_get_usage_summary", {
       startDate,
       endDate,
       appType,
@@ -70,7 +70,7 @@ export const usageApi = {
     providerName?: string,
     model?: string,
   ): Promise<UsageSummaryByApp[]> => {
-    return invoke("get_usage_summary_by_app", {
+    return invoke("cc_switch_get_usage_summary_by_app", {
       startDate,
       endDate,
       providerName,
@@ -85,7 +85,7 @@ export const usageApi = {
     providerName?: string,
     model?: string,
   ): Promise<DailyStats[]> => {
-    return invoke("get_usage_trends", {
+    return invoke("cc_switch_get_usage_trends", {
       startDate,
       endDate,
       appType,
@@ -101,7 +101,7 @@ export const usageApi = {
     providerName?: string,
     model?: string,
   ): Promise<ProviderStats[]> => {
-    return invoke("get_provider_stats", {
+    return invoke("cc_switch_get_provider_stats", {
       startDate,
       endDate,
       appType,
@@ -117,7 +117,7 @@ export const usageApi = {
     providerName?: string,
     model?: string,
   ): Promise<ModelStats[]> => {
-    return invoke("get_model_stats", {
+    return invoke("cc_switch_get_model_stats", {
       startDate,
       endDate,
       appType,
@@ -131,7 +131,7 @@ export const usageApi = {
     page: number = 0,
     pageSize: number = 20,
   ): Promise<PaginatedLogs> => {
-    return invoke("get_request_logs", {
+    return invoke("cc_switch_get_request_logs", {
       filters,
       page,
       pageSize,
@@ -139,7 +139,7 @@ export const usageApi = {
   },
 
   getRequestDetail: async (requestId: string): Promise<RequestLog | null> => {
-    return invoke("get_request_detail", { requestId });
+    return invoke("cc_switch_get_request_detail", { requestId });
   },
 
   getModelPricing: async (): Promise<ModelPricing[]> => {
@@ -154,7 +154,7 @@ export const usageApi = {
     cacheReadCost: string,
     cacheCreationCost: string,
   ): Promise<void> => {
-    return invoke("update_model_pricing", {
+    return invoke("cc_switch_update_model_pricing", {
       modelId,
       displayName,
       inputCost,
@@ -165,14 +165,14 @@ export const usageApi = {
   },
 
   deleteModelPricing: async (modelId: string): Promise<void> => {
-    return invoke("delete_model_pricing", { modelId });
+    return invoke("cc_switch_delete_model_pricing", { modelId });
   },
 
   checkProviderLimits: async (
     providerId: string,
     appType: string,
   ): Promise<ProviderLimitStatus> => {
-    return invoke("check_provider_limits", { providerId, appType });
+    return invoke("cc_switch_check_provider_limits", { providerId, appType });
   },
 
   // Session usage sync

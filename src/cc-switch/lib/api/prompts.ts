@@ -17,7 +17,7 @@ export const promptsApi = {
   },
 
   async upsertPrompt(app: AppId, id: string, prompt: Prompt): Promise<void> {
-    return await invoke("upsert_prompt", { app, id, prompt });
+    return await invoke("cc_switch_upsert_prompt", { app, id, prompt });
   },
 
   async deletePrompt(app: AppId, id: string): Promise<void> {
@@ -29,10 +29,10 @@ export const promptsApi = {
   },
 
   async importFromFile(app: AppId): Promise<string> {
-    return await invoke("import_prompt_from_file", { app });
+    return await invoke("cc_switch_import_prompt_from_file", { app });
   },
 
   async getCurrentFileContent(app: AppId): Promise<string | null> {
-    return await invoke("get_current_prompt_file_content", { app });
+    return await invoke("cc_switch_get_current_prompt_file_content", { app });
   },
 };

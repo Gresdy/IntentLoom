@@ -38,7 +38,7 @@ export interface DetectedProxy {
  * @returns 代理 URL，null 表示未配置（直连）
  */
 export async function getGlobalProxyUrl(): Promise<string | null> {
-  return invoke<string | null>("get_global_proxy_url");
+  return invoke<string | null>("cc_switch_get_global_proxy_url");
 }
 
 /**
@@ -49,7 +49,7 @@ export async function getGlobalProxyUrl(): Promise<string | null> {
  */
 export async function setGlobalProxyUrl(url: string): Promise<void> {
   try {
-    return await invoke("set_global_proxy_url", { url });
+    return await invoke("cc_switch_set_global_proxy_url", { url });
   } catch (error) {
     // Tauri invoke 错误可能是字符串
     throw new Error(typeof error === "string" ? error : String(error));
@@ -63,7 +63,7 @@ export async function setGlobalProxyUrl(url: string): Promise<void> {
  * @returns 测试结果，包含是否成功、延迟和错误信息
  */
 export async function testProxyUrl(url: string): Promise<ProxyTestResult> {
-  return invoke<ProxyTestResult>("test_proxy_url", { url });
+  return invoke<ProxyTestResult>("cc_switch_test_proxy_url", { url });
 }
 
 /**
@@ -72,7 +72,7 @@ export async function testProxyUrl(url: string): Promise<ProxyTestResult> {
  * @returns 代理状态，包含是否启用和代理 URL
  */
 export async function getUpstreamProxyStatus(): Promise<UpstreamProxyStatus> {
-  return invoke<UpstreamProxyStatus>("get_upstream_proxy_status");
+  return invoke<UpstreamProxyStatus>("cc_switch_get_upstream_proxy_status");
 }
 
 /**
@@ -81,5 +81,5 @@ export async function getUpstreamProxyStatus(): Promise<UpstreamProxyStatus> {
  * @returns 检测到的代理列表
  */
 export async function scanLocalProxies(): Promise<DetectedProxy[]> {
-  return invoke<DetectedProxy[]>("scan_local_proxies");
+  return invoke<DetectedProxy[]>("cc_switch_scan_local_proxies");
 }

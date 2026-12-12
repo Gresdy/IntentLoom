@@ -106,7 +106,7 @@ export function ThemeProvider({
     const updateNativeTheme = async (nativeTheme: string) => {
       if (isCancelled) return;
       try {
-        await invoke("set_window_theme", { theme: nativeTheme });
+        await invoke("cc_switch_set_window_theme", { theme: nativeTheme });
       } catch (e) {
         // Ignore errors (e.g., when not running in Tauri)
         console.debug("Failed to set native window theme:", e);

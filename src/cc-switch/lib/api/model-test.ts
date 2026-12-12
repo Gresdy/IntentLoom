@@ -34,7 +34,7 @@ export async function streamCheckProvider(
   appType: AppId,
   providerId: string,
 ): Promise<StreamCheckResult> {
-  return invoke("stream_check_provider", { appType, providerId });
+  return invoke("cc_switch_stream_check_provider", { appType, providerId });
 }
 
 /**
@@ -44,7 +44,7 @@ export async function streamCheckAllProviders(
   appType: AppId,
   proxyTargetsOnly: boolean = false,
 ): Promise<Array<[string, StreamCheckResult]>> {
-  return invoke("stream_check_all_providers", { appType, proxyTargetsOnly });
+  return invoke("cc_switch_stream_check_all_providers", { appType, proxyTargetsOnly });
 }
 
 /**
@@ -60,5 +60,5 @@ export async function getStreamCheckConfig(): Promise<StreamCheckConfig> {
 export async function saveStreamCheckConfig(
   config: StreamCheckConfig,
 ): Promise<void> {
-  return invoke("save_stream_check_config", { config });
+  return invoke("cc_switch_save_stream_check_config", { config });
 }

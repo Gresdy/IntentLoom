@@ -1613,11 +1613,14 @@ body {
 }
 
 .drawer--wide {
-  /* Settings drawer: 整体高度比原来小 20% (84vh × 0.8 ≈ 67vh),
-     宽度比原来大 20% (820 × 1.2 ≈ 984px)。max-height 单独覆盖在
-     .drawer--wide 上,不会影响 History drawer 等用 .drawer 类的弹框。 */
-  width: min(984px, 94vw);
-  max-height: 67vh;
+  width: min(1100px, calc(100vw - 72px));
+  height: min(760px, calc(100vh - 72px));
+}
+
+[data-dialog-drag-handle] {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
 }
 
 /* .drawer--narrow: 子级确认弹框(删除 MCP / Prompts / Skills / 用量)
@@ -1731,6 +1734,8 @@ body {
   overflow-y: auto;
   padding: 22px 26px 24px;
 }
+
+.settings-content--model { padding: 0; overflow: hidden; }
 
 /* ── Settings body content sections ─────────────────────────────────
    The Appearance / Shortcuts / About panes inside the Settings drawer

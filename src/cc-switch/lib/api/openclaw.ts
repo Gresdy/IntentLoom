@@ -35,7 +35,7 @@ export const openclawApi = {
   async setDefaultModel(
     model: OpenClawDefaultModel,
   ): Promise<OpenClawWriteOutcome> {
-    return await invoke("set_openclaw_default_model", { model });
+    return await invoke("cc_switch_set_openclaw_default_model", { model });
   },
 
   /**
@@ -54,7 +54,7 @@ export const openclawApi = {
   async setModelCatalog(
     catalog: Record<string, OpenClawModelCatalogEntry>,
   ): Promise<OpenClawWriteOutcome> {
-    return await invoke("set_openclaw_model_catalog", { catalog });
+    return await invoke("cc_switch_set_openclaw_model_catalog", { catalog });
   },
 
   /**
@@ -70,7 +70,7 @@ export const openclawApi = {
   async setAgentsDefaults(
     defaults: OpenClawAgentsDefaults,
   ): Promise<OpenClawWriteOutcome> {
-    return await invoke("set_openclaw_agents_defaults", { defaults });
+    return await invoke("cc_switch_set_openclaw_agents_defaults", { defaults });
   },
 
   // ============================================================
@@ -88,7 +88,7 @@ export const openclawApi = {
    * Set env config (env section of openclaw.json)
    */
   async setEnv(env: OpenClawEnvConfig): Promise<OpenClawWriteOutcome> {
-    return await invoke("set_openclaw_env", { env });
+    return await invoke("cc_switch_set_openclaw_env", { env });
   },
 
   // ============================================================
@@ -106,7 +106,7 @@ export const openclawApi = {
    * Set tools config (tools section of openclaw.json)
    */
   async setTools(tools: OpenClawToolsConfig): Promise<OpenClawWriteOutcome> {
-    return await invoke("set_openclaw_tools", { tools });
+    return await invoke("cc_switch_set_openclaw_tools", { tools });
   },
 
   async scanHealth(): Promise<OpenClawHealthWarning[]> {
@@ -116,6 +116,6 @@ export const openclawApi = {
   async getLiveProvider(
     providerId: string,
   ): Promise<Record<string, unknown> | null> {
-    return await invoke("get_openclaw_live_provider", { providerId });
+    return await invoke("cc_switch_get_openclaw_live_provider", { providerId });
   },
 };

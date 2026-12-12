@@ -123,7 +123,7 @@ export function useProxyStatus() {
   // 按应用开启/关闭接管
   const setTakeoverForAppMutation = useMutation({
     mutationFn: ({ appType, enabled }: { appType: string; enabled: boolean }) =>
-      invoke("set_proxy_takeover_for_app", { appType, enabled }),
+      invoke("cc_switch_set_proxy_takeover_for_app", { appType, enabled }),
     onSuccess: (_data, variables) => {
       const appLabel =
         variables.appType === "claude"
@@ -171,7 +171,7 @@ export function useProxyStatus() {
     }: {
       appType: string;
       providerId: string;
-    }) => invoke("switch_proxy_provider", { appType, providerId }),
+    }) => invoke("cc_switch_switch_proxy_provider", { appType, providerId }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["proxyStatus"] });
     },
@@ -191,7 +191,7 @@ export function useProxyStatus() {
   // 检查是否运行中
   const checkRunning = async () => {
     try {
-      return await invoke<boolean>("is_proxy_running");
+      return await invoke<boolean>("cc_switch_is_proxy_running");
     } catch {
       return false;
     }
@@ -200,7 +200,7 @@ export function useProxyStatus() {
   // 检查接管状态
   const checkTakeoverActive = async () => {
     try {
-      return await invoke<boolean>("is_live_takeover_active");
+      return await invoke<boolean>("cc_switch_is_live_takeover_active");
     } catch {
       return false;
     }

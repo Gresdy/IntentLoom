@@ -165,7 +165,7 @@ const getInitialView = (): View => {
   return "providers";
 };
 
-function App() {
+function App({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
 
@@ -185,8 +185,8 @@ function App() {
 
   const { data: settingsData } = useSettingsQuery();
   const useAppWindowControls =
-    isLinux() && (settingsData?.useAppWindowControls ?? false);
-  const dragBarHeight = useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
+    !embedded && isLinux() && (settingsData?.useAppWindowControls ?? false);
+  const dragBarHeight = embedded ? 0 : useAppWindowControls ? 32 : DEFAULT_DRAG_BAR_HEIGHT;
   const contentTopOffset = dragBarHeight + HEADER_HEIGHT;
   const visibleApps: VisibleApps = settingsData?.visibleApps ?? {
     claude: true,
@@ -427,6 +427,7 @@ function App() {
   );
 
   useEffect(() => {
+    if (embedded) return;
     let active = true;
     let unlistenResize: (() => void) | undefined;
 
@@ -454,11 +455,11 @@ function App() {
       active = false;
       unlistenResize?.();
     };
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     // settingsData 未加载时跳过，避免用 fallback false 覆盖 Rust 侧已设好的装饰状态
-    if (!settingsData) return;
+    if (embedded || !settingsData) return;
 
     const syncWindowDecorations = async () => {
       try {
@@ -469,7 +470,7 @@ function App() {
     };
 
     void syncWindowDecorations();
-  }, [useAppWindowControls, settingsData]);
+  }, [embedded, useAppWindowControls, settingsData]);
 
   useEffect(() => {
     const checkEnvOnStartup = async () => {
@@ -498,7 +499,7 @@ function App() {
   useEffect(() => {
     const checkMigration = async () => {
       try {
-        const migrated = await invoke<boolean>("get_migration_result");
+        const migrated = await invoke<boolean>("cc_switch_get_migration_result");
         if (migrated) {
           toast.success(
             t("migration.success", { defaultValue: "配置迁移成功" }),
@@ -517,7 +518,7 @@ function App() {
     const checkSkillsMigration = async () => {
       try {
         const result = await invoke<{ count: number; error?: string } | null>(
-          "get_skills_migration_result",
+          "cc_switch_get_skills_migration_result",
         );
         if (result?.error) {
           toast.error(t("migration.skillsFailed"), {
@@ -1035,8 +1036,9 @@ function App() {
 
   return (
     <div
-      className="flex flex-col h-screen overflow-hidden bg-background text-foreground selection:bg-primary/30 pb-4"
-      style={{ overflowX: "hidden", paddingTop: contentTopOffset }}
+      className={`flex flex-col overflow-hidden bg-background text-foreground selection:bg-primary/30 pb-4 ${embedded ? "h-full min-h-0" : "h-screen"}`}
+      data-provider-workspace={embedded || undefined}
+      style={{ paddingTop: embedded ? 0 : contentTopOffset }}
     >
       {(dragBarHeight > 0 || useAppWindowControls) && (
         <div
@@ -1091,6 +1093,7 @@ function App() {
       {showEnvBanner && envConflicts.length > 0 && (
         <EnvWarningBanner
           conflicts={envConflicts}
+          embedded={embedded}
           onDismiss={() => {
             setShowEnvBanner(false);
             sessionStorage.setItem("env_banner_dismissed", "true");
@@ -1114,20 +1117,20 @@ function App() {
       )}
 
       <header
-        className="fixed z-50 w-full transition-all duration-300 bg-background/80 backdrop-blur-md"
-        {...DRAG_REGION_ATTR}
+        className={`w-full shrink-0 bg-background/80 ${embedded ? "overflow-x-auto" : "fixed z-50 transition-all duration-300 backdrop-blur-md"}`}
+        {...(embedded ? {} : DRAG_REGION_ATTR)}
         style={
           {
-            ...DRAG_REGION_STYLE,
+            ...(embedded ? {} : DRAG_REGION_STYLE),
             top: dragBarHeight,
             height: HEADER_HEIGHT,
           } as any
         }
       >
         <div
-          className="flex h-full items-center justify-between gap-2 px-6"
-          {...DRAG_REGION_ATTR}
-          style={{ ...DRAG_REGION_STYLE } as any}
+          className={`flex h-full items-center justify-between gap-2 ${embedded ? "min-w-max px-3" : "px-6"}`}
+          {...(embedded ? {} : DRAG_REGION_ATTR)}
+          style={embedded ? undefined : DRAG_REGION_STYLE as React.CSSProperties}
         >
           <div
             className="flex items-center gap-1"
@@ -1175,7 +1178,9 @@ function App() {
             ) : (
               <div className="flex items-center gap-2">
                 <div className="relative inline-flex items-center">
-                  <a
+                  {embedded ? (
+                    <span className="text-sm font-semibold">IntentLoom</span>
+                  ) : <a
                     href="https://ccswitch.io"
                     target="_blank"
                     rel="noreferrer"
@@ -1187,7 +1192,7 @@ function App() {
                     )}
                   >
                     CC Switch
-                  </a>
+                  </a>}
                 </div>
                 <Button
                   variant="ghost"
@@ -1371,7 +1376,7 @@ function App() {
                       activeApp={activeApp}
                       onSwitch={setActiveApp}
                       visibleApps={visibleApps}
-                      compact={isToolbarCompact}
+                      compact={embedded || isToolbarCompact}
                     />
 
                     <div className="flex items-center gap-1 p-1 bg-muted rounded-xl">

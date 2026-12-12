@@ -42,7 +42,7 @@ function CCSwitchBootstrap() {
       <ThemeProvider defaultTheme="system" storageKey="intentloom-cc-switch-theme">
         <UpdateProvider>
           <Suspense fallback={<CCSplash />}>
-            <CCSwitchApp />
+            <CCSwitchApp embedded />
           </Suspense>
           <Toaster />
         </UpdateProvider>
@@ -75,7 +75,7 @@ function CCSplash() {
           animation: "ccswitch-spin 0.9s linear infinite",
         }}
       />
-      正在加载 cc-switch ...
+      正在加载供应商管理…
       <style>{`@keyframes ccswitch-spin { to { transform: rotate(360deg); } }`}</style>
     </div>
   );

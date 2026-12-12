@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export async function copyText(text: string): Promise<void> {
   try {
-    await invoke("copy_text_to_clipboard", { text });
+    await invoke("cc_switch_copy_text_to_clipboard", { text });
     return;
   } catch (nativeError) {
     try {

@@ -68,6 +68,16 @@ pub fn run() {
             // 关键: 把 cc-switch 的 SQLite + AppState 初始化并 manage() 给 Tauri runtime,
             // 否则 invoke("cc_switch_*") 全部 "state not found"
             // —— 用户说"没有真正融合"的根因。
+            app.manage(cc_switch::commands::SkillServiceState(std::sync::Arc::new(
+                cc_switch::SkillService::new(),
+            )));
+            let config_dir = cc_switch::config::get_app_config_dir();
+            app.manage(cc_switch::commands::CopilotAuthState(std::sync::Arc::new(
+                tokio::sync::RwLock::new(cc_switch::proxy::providers::copilot_auth::CopilotAuthManager::new(config_dir.clone())),
+            )));
+            app.manage(cc_switch::commands::CodexOAuthState(std::sync::Arc::new(
+                tokio::sync::RwLock::new(cc_switch::proxy::providers::codex_oauth_auth::CodexOAuthManager::new(config_dir)),
+            )));
             let state = match cc_switch::init::setup() {
                 Ok(state) => state,
                 Err(error) => {
@@ -76,6 +86,7 @@ pub fn run() {
                 }
             };
             let app_handle = app.handle().clone();
+            state.proxy_service.set_app_handle(app_handle.clone());
             let menu = cc_switch::tray::create_tray_menu(&app_handle, &state);
             app.manage(state);
             let menu = match menu {
@@ -102,6 +113,24 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cc_switch::commands::auth::auth_get_status,
+            cc_switch::commands::auth::auth_list_accounts,
+            cc_switch::commands::auth::auth_logout,
+            cc_switch::commands::auth::auth_poll_for_account,
+            cc_switch::commands::auth::auth_remove_account,
+            cc_switch::commands::auth::auth_set_default_account,
+            cc_switch::commands::auth::auth_start_login,
+            cc_switch::commands::copilot::copilot_get_token_for_account,
+            cc_switch::commands::copilot::copilot_poll_for_account,
+            cc_switch::commands::copilot::copilot_poll_for_auth,
+            cc_switch::commands::copilot::copilot_set_default_account,
+            cc_switch::commands::model_fetch::fetch_models_for_config,
+            cc_switch::commands::codex_oauth::get_codex_oauth_models,
+            cc_switch::commands::codex_oauth::get_codex_oauth_quota,
+            cc_switch::commands::import_export::open_file_dialog,
+            cc_switch::commands::import_export::open_zip_file_dialog,
+            cc_switch::commands::import_export::save_file_dialog,
+            cc_switch::update_tray_menu,
             cc_switch::commands::balance::cc_switch_get_balance,
             cc_switch::commands::coding_plan::cc_switch_get_coding_plan_quota,
             cc_switch::commands::config::cc_switch_extract_common_config_snippet,

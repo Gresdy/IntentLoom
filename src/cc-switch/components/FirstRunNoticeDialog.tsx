@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
@@ -17,6 +18,8 @@ import { settingsApi } from "@cc-switch/lib/api";
 export function FirstRunNoticeDialog() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
   const { data: settings } = useSettingsQuery();
 
   // 后端启动时已经决定好要不要弹：条件不满足的话字段会立即被写成 true，
@@ -24,13 +27,19 @@ export function FirstRunNoticeDialog() {
   const isOpen = settings != null && settings.firstRunNoticeConfirmed !== true;
 
   const handleAcknowledge = async () => {
-    if (!settings) return;
+    if (!settings || saving) return;
+    setSaveError(false);
+    setSaving(true);
     try {
       const { webdavSync: _, ...rest } = settings;
-      await settingsApi.save({ ...rest, firstRunNoticeConfirmed: true });
-      await queryClient.invalidateQueries({ queryKey: ["settings"] });
+      const saved = await settingsApi.save({ ...rest, firstRunNoticeConfirmed: true });
+      if (!saved) throw new Error("Settings were not saved");
+      queryClient.setQueryData(["settings"], { ...settings, firstRunNoticeConfirmed: true });
     } catch (error) {
       console.error("Failed to save firstRunNoticeConfirmed:", error);
+      setSaveError(true);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -56,9 +65,10 @@ export function FirstRunNoticeDialog() {
             {t("firstRunNotice.bodyOfficial")}
           </DialogDescription>
         </div>
+        {saveError && <p role="alert" className="px-6 text-sm text-destructive">{t("common.error")}</p>}
         <DialogFooter>
-          <Button onClick={handleAcknowledge}>
-            {t("firstRunNotice.confirm")}
+          <Button onClick={handleAcknowledge} disabled={saving}>
+            {saving ? t("common.saving") : t("firstRunNotice.confirm")}
           </Button>
         </DialogFooter>
       </DialogContent>

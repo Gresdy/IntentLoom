@@ -48,11 +48,11 @@ export interface ClaudeDesktopDefaultRoute {
 
 export const providersApi = {
   async getAll(appId: AppId): Promise<Record<string, Provider>> {
-    return await invoke("get_providers", { app: appId });
+    return await invoke("cc_switch_get_providers", { app: appId });
   },
 
   async getCurrent(appId: AppId): Promise<string> {
-    return await invoke("get_current_provider", { app: appId });
+    return await invoke("cc_switch_get_current_provider", { app: appId });
   },
 
   async add(
@@ -60,7 +60,7 @@ export const providersApi = {
     appId: AppId,
     addToLive?: boolean,
   ): Promise<boolean> {
-    return await invoke("add_provider", { provider, app: appId, addToLive });
+    return await invoke("cc_switch_add_provider", { provider, app: appId, addToLive });
   },
 
   async update(
@@ -68,7 +68,7 @@ export const providersApi = {
     appId: AppId,
     originalId?: string,
   ): Promise<boolean> {
-    return await invoke("update_provider", {
+    return await invoke("cc_switch_update_provider", {
       provider,
       app: appId,
       originalId,
@@ -76,7 +76,7 @@ export const providersApi = {
   },
 
   async delete(id: string, appId: AppId): Promise<boolean> {
-    return await invoke("delete_provider", { id, app: appId });
+    return await invoke("cc_switch_delete_provider", { id, app: appId });
   },
 
   /**
@@ -84,15 +84,15 @@ export const providersApi = {
    * Does NOT delete from database - provider remains in the list
    */
   async removeFromLiveConfig(id: string, appId: AppId): Promise<boolean> {
-    return await invoke("remove_provider_from_live_config", { id, app: appId });
+    return await invoke("cc_switch_remove_provider_from_live_config", { id, app: appId });
   },
 
   async switch(id: string, appId: AppId): Promise<SwitchResult> {
-    return await invoke("switch_provider", { id, app: appId });
+    return await invoke("cc_switch_switch_provider", { id, app: appId });
   },
 
   async importDefault(appId: AppId): Promise<boolean> {
-    return await invoke("import_default_config", { app: appId });
+    return await invoke("cc_switch_import_default_config", { app: appId });
   },
 
   async importClaudeDesktopFromClaude(): Promise<number> {
@@ -119,7 +119,7 @@ export const providersApi = {
     updates: ProviderSortUpdate[],
     appId: AppId,
   ): Promise<boolean> {
-    return await invoke("update_providers_sort_order", { updates, app: appId });
+    return await invoke("cc_switch_update_providers_sort_order", { updates, app: appId });
   },
 
   async onSwitched(
@@ -142,7 +142,7 @@ export const providersApi = {
     options?: OpenTerminalOptions,
   ): Promise<boolean> {
     const { cwd } = options ?? {};
-    return await invoke("open_provider_terminal", {
+    return await invoke("cc_switch_open_provider_terminal", {
       providerId,
       app: appId,
       cwd,
@@ -214,27 +214,27 @@ export const universalProvidersApi = {
    * 获取单个统一供应商
    */
   async get(id: string): Promise<UniversalProvider | null> {
-    return await invoke("get_universal_provider", { id });
+    return await invoke("cc_switch_get_universal_provider", { id });
   },
 
   /**
    * 添加或更新统一供应商
    */
   async upsert(provider: UniversalProvider): Promise<boolean> {
-    return await invoke("upsert_universal_provider", { provider });
+    return await invoke("cc_switch_upsert_universal_provider", { provider });
   },
 
   /**
    * 删除统一供应商
    */
   async delete(id: string): Promise<boolean> {
-    return await invoke("delete_universal_provider", { id });
+    return await invoke("cc_switch_delete_universal_provider", { id });
   },
 
   /**
    * 手动同步统一供应商到各应用
    */
   async sync(id: string): Promise<boolean> {
-    return await invoke("sync_universal_provider", { id });
+    return await invoke("cc_switch_sync_universal_provider", { id });
   },
 };

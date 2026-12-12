@@ -21,12 +21,12 @@ export const sessionsApi = {
     providerId: string,
     sourcePath: string,
   ): Promise<SessionMessage[]> {
-    return await invoke("get_session_messages", { providerId, sourcePath });
+    return await invoke("cc_switch_get_session_messages", { providerId, sourcePath });
   },
 
   async delete(options: DeleteSessionOptions): Promise<boolean> {
     const { providerId, sessionId, sourcePath } = options;
-    return await invoke("delete_session", {
+    return await invoke("cc_switch_delete_session", {
       providerId,
       sessionId,
       sourcePath,
@@ -36,7 +36,7 @@ export const sessionsApi = {
   async deleteMany(
     items: DeleteSessionOptions[],
   ): Promise<DeleteSessionResult[]> {
-    return await invoke("delete_sessions", { items });
+    return await invoke("cc_switch_delete_sessions", { items });
   },
 
   async launchTerminal(options: {
@@ -45,7 +45,7 @@ export const sessionsApi = {
     customConfig?: string | null;
   }): Promise<boolean> {
     const { command, cwd, customConfig } = options;
-    return await invoke("launch_session_terminal", {
+    return await invoke("cc_switch_launch_session_terminal", {
       command,
       cwd,
       customConfig,

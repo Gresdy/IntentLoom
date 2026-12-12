@@ -25,7 +25,7 @@ export const hermesApi = {
    * Optional `path` lets callers deep-link to specific pages like `/config`.
    */
   async openWebUI(path?: string): Promise<void> {
-    await invoke("open_hermes_web_ui", { path: path ?? null });
+    await invoke("cc_switch_open_hermes_web_ui", { path: path ?? null });
   },
 
   /** Open the preferred terminal and run `hermes dashboard` (non-blocking). */
@@ -38,12 +38,12 @@ export const hermesApi = {
    * empty string when the file hasn't been created yet.
    */
   async getMemory(kind: HermesMemoryKind): Promise<string> {
-    return await invoke("get_hermes_memory", { kind });
+    return await invoke("cc_switch_get_hermes_memory", { kind });
   },
 
   /** Atomically overwrite a Hermes memory file. */
   async setMemory(kind: HermesMemoryKind, content: string): Promise<void> {
-    await invoke("set_hermes_memory", { kind, content });
+    await invoke("cc_switch_set_hermes_memory", { kind, content });
   },
 
   /**
@@ -62,6 +62,6 @@ export const hermesApi = {
     kind: HermesMemoryKind,
     enabled: boolean,
   ): Promise<void> {
-    await invoke("set_hermes_memory_enabled", { kind, enabled });
+    await invoke("cc_switch_set_hermes_memory_enabled", { kind, enabled });
   },
 };

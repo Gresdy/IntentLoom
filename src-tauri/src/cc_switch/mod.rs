@@ -67,7 +67,7 @@ pub use settings::{update_settings, AppSettings};
 pub use store::AppState;
 /// 更新托盘菜单的Tauri命令
 #[tauri::command]
-async fn update_tray_menu(
+pub(crate) async fn update_tray_menu(
     app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
 ) -> Result<bool, String> {

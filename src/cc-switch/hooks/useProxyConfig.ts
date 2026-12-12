@@ -18,13 +18,13 @@ export function useProxyConfig() {
   // 查询配置
   const { data: config, isLoading } = useQuery({
     queryKey: ["proxyConfig"],
-    queryFn: () => invoke<ProxyConfig>("get_proxy_config"),
+    queryFn: () => invoke<ProxyConfig>("cc_switch_get_proxy_config"),
   });
 
   // 更新配置
   const updateMutation = useMutation({
     mutationFn: (newConfig: ProxyConfig) =>
-      invoke("update_proxy_config", { config: newConfig }),
+      invoke("cc_switch_update_proxy_config", { config: newConfig }),
     onSuccess: () => {
       toast.success(t("proxy.settings.toast.saved"), { closeButton: true });
       queryClient.invalidateQueries({ queryKey: ["proxyConfig"] });

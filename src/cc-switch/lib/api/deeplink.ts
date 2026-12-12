@@ -77,7 +77,7 @@ export const deeplinkApi = {
    * @returns Parsed deep link request
    */
   parseDeeplink: async (url: string): Promise<DeepLinkImportRequest> => {
-    return invoke("parse_deeplink", { url });
+    return invoke("cc_switch_parse_deeplink", { url });
   },
 
   /**
@@ -89,7 +89,7 @@ export const deeplinkApi = {
   mergeDeeplinkConfig: async (
     request: DeepLinkImportRequest,
   ): Promise<DeepLinkImportRequest> => {
-    return invoke("merge_deeplink_config", { request });
+    return invoke("cc_switch_merge_deeplink_config", { request });
   },
 
   /**
@@ -100,6 +100,6 @@ export const deeplinkApi = {
   importFromDeeplink: async (
     request: DeepLinkImportRequest,
   ): Promise<ImportResult> => {
-    return invoke("import_from_deeplink_unified", { request });
+    return invoke("cc_switch_import_from_deeplink_unified", { request });
   },
 };

@@ -1,6 +1,6 @@
 [package]
 name = "intentloom"
-version = "0.1.2"
+version = "0.1.3"
 description = "Intent-driven AI coding assistant"
 authors = ["you"]
 edition = "2021"
@@ -99,6 +99,7 @@ scraper = "0.18"
 unicode-segmentation = "1.12"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+junction = "1"
 winreg = "0.52"
 windows-sys = { version = "0.61", features = ["Win32_Globalization", "Win32_UI_Shell"] }
 

@@ -63,7 +63,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
     (async () => {
       try {
         const version = await invoke<string | null>(
-          "check_app_update_available",
+          "cc_switch_check_app_update_available",
         );
         if (cancelled) return;
         if (version) {
@@ -99,7 +99,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
         (e) => setProgress(e.payload),
       );
       // 成功时后端会下载+安装+重启，不会返回；返回 false 表示无可用更新。
-      const updating = await invoke<boolean>("install_update_and_restart");
+      const updating = await invoke<boolean>("cc_switch_install_update_and_restart");
       unlistenRef.current?.();
       unlistenRef.current = null;
       if (!updating) {
@@ -268,7 +268,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
               variant="outline"
               className="gap-2"
               onClick={() =>
-                void invoke("open_external", { url: RELEASES_URL })
+                void invoke("cc_switch_open_external", { url: RELEASES_URL })
               }
             >
               <ExternalLink className="h-4 w-4" />

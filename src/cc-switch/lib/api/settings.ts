@@ -36,7 +36,7 @@ export const settingsApi = {
   },
 
   async save(settings: Settings): Promise<boolean> {
-    return await invoke("save_settings", { settings });
+    return await invoke("cc_switch_save_settings", { settings });
   },
 
   /** 是否存在统一 Codex 会话历史的迁移备份（关闭弹窗据此显示"恢复备份"勾选） */
@@ -66,19 +66,19 @@ export const settingsApi = {
   },
 
   async getConfigDir(appId: AppId): Promise<string> {
-    return await invoke("get_config_dir", { app: appId });
+    return await invoke("cc_switch_get_config_dir", { app: appId });
   },
 
   async openConfigFolder(appId: AppId): Promise<void> {
-    await invoke("open_config_folder", { app: appId });
+    await invoke("cc_switch_open_config_folder", { app: appId });
   },
 
   async pickDirectory(defaultPath?: string): Promise<string | null> {
-    return await invoke("pick_directory", { defaultPath });
+    return await invoke("cc_switch_pick_directory", { defaultPath });
   },
 
   async selectConfigDirectory(defaultPath?: string): Promise<string | null> {
-    return await invoke("pick_directory", { defaultPath });
+    return await invoke("cc_switch_pick_directory", { defaultPath });
   },
 
   async getClaudeCodeConfigPath(): Promise<string> {
@@ -98,14 +98,14 @@ export const settingsApi = {
   },
 
   async setAppConfigDirOverride(path: string | null): Promise<boolean> {
-    return await invoke("set_app_config_dir_override", { path });
+    return await invoke("cc_switch_set_app_config_dir_override", { path });
   },
 
   async applyClaudePluginConfig(options: {
     official: boolean;
   }): Promise<boolean> {
     const { official } = options;
-    return await invoke("apply_claude_plugin_config", { official });
+    return await invoke("cc_switch_apply_claude_plugin_config", { official });
   },
 
   async applyClaudeOnboardingSkip(): Promise<boolean> {
@@ -125,11 +125,11 @@ export const settingsApi = {
   },
 
   async exportConfigToFile(filePath: string): Promise<ConfigTransferResult> {
-    return await invoke("export_config_to_file", { filePath });
+    return await invoke("cc_switch_export_config_to_file", { filePath });
   },
 
   async importConfigFromFile(filePath: string): Promise<ConfigTransferResult> {
-    return await invoke("import_config_from_file", { filePath });
+    return await invoke("cc_switch_import_config_from_file", { filePath });
   },
 
   // ─── WebDAV sync ──────────────────────────────────────────
@@ -138,7 +138,7 @@ export const settingsApi = {
     settings: WebDavSyncSettings,
     preserveEmptyPassword = true,
   ): Promise<WebDavTestResult> {
-    return await invoke("webdav_test_connection", {
+    return await invoke("cc_switch_webdav_test_connection", {
       settings,
       preserveEmptyPassword,
     });
@@ -156,7 +156,7 @@ export const settingsApi = {
     settings: WebDavSyncSettings,
     passwordTouched = false,
   ): Promise<{ success: boolean }> {
-    return await invoke("webdav_sync_save_settings", {
+    return await invoke("cc_switch_webdav_sync_save_settings", {
       settings,
       passwordTouched,
     });
@@ -174,7 +174,7 @@ export const settingsApi = {
     settings: S3SyncSettings,
     preserveEmptyPassword = true,
   ): Promise<WebDavTestResult> {
-    return await invoke("s3_test_connection", {
+    return await invoke("cc_switch_s3_test_connection", {
       settings,
       preserveEmptyPassword,
     });
@@ -192,7 +192,7 @@ export const settingsApi = {
     settings: S3SyncSettings,
     passwordTouched: boolean,
   ): Promise<{ success: boolean }> {
-    return await invoke("s3_sync_save_settings", {
+    return await invoke("cc_switch_s3_sync_save_settings", {
       settings,
       passwordTouched,
     });
@@ -222,11 +222,11 @@ export const settingsApi = {
     } catch {
       throw new Error("Invalid URL");
     }
-    await invoke("open_external", { url });
+    await invoke("cc_switch_open_external", { url });
   },
 
   async setAutoLaunch(enabled: boolean): Promise<boolean> {
-    return await invoke("set_auto_launch", { enabled });
+    return await invoke("cc_switch_set_auto_launch", { enabled });
   },
 
   async getAutoLaunchStatus(): Promise<boolean> {
@@ -250,7 +250,7 @@ export const settingsApi = {
       wsl_distro: string | null;
     }>
   > {
-    return await invoke("get_tool_versions", { tools, wslShellByTool });
+    return await invoke("cc_switch_get_tool_versions", { tools, wslShellByTool });
   },
 
   async runToolLifecycleAction(
@@ -261,7 +261,7 @@ export const settingsApi = {
       { wslShell?: string | null; wslShellFlag?: string | null }
     >,
   ): Promise<void> {
-    await invoke("run_tool_lifecycle_action", {
+    await invoke("cc_switch_run_tool_lifecycle_action", {
       tools,
       action,
       wslShellByTool,
@@ -273,7 +273,7 @@ export const settingsApi = {
   async probeToolInstallations(
     tools: string[],
   ): Promise<ToolInstallationReport[]> {
-    return await invoke("probe_tool_installations", { tools });
+    return await invoke("cc_switch_probe_tool_installations", { tools });
   },
 
   async getRectifierConfig(): Promise<RectifierConfig> {
@@ -281,7 +281,7 @@ export const settingsApi = {
   },
 
   async setRectifierConfig(config: RectifierConfig): Promise<boolean> {
-    return await invoke("set_rectifier_config", { config });
+    return await invoke("cc_switch_set_rectifier_config", { config });
   },
 
   async getOptimizerConfig(): Promise<OptimizerConfig> {
@@ -289,7 +289,7 @@ export const settingsApi = {
   },
 
   async setOptimizerConfig(config: OptimizerConfig): Promise<boolean> {
-    return await invoke("set_optimizer_config", { config });
+    return await invoke("cc_switch_set_optimizer_config", { config });
   },
 
   async getLogConfig(): Promise<LogConfig> {
@@ -297,7 +297,7 @@ export const settingsApi = {
   },
 
   async setLogConfig(config: LogConfig): Promise<boolean> {
-    return await invoke("set_log_config", { config });
+    return await invoke("cc_switch_set_log_config", { config });
   },
 };
 
@@ -357,14 +357,14 @@ export const backupsApi = {
   },
 
   async restoreDbBackup(filename: string): Promise<string> {
-    return await invoke("restore_db_backup", { filename });
+    return await invoke("cc_switch_restore_db_backup", { filename });
   },
 
   async renameDbBackup(oldFilename: string, newName: string): Promise<string> {
-    return await invoke("rename_db_backup", { oldFilename, newName });
+    return await invoke("cc_switch_rename_db_backup", { oldFilename, newName });
   },
 
   async deleteDbBackup(filename: string): Promise<void> {
-    await invoke("delete_db_backup", { filename });
+    await invoke("cc_switch_delete_db_backup", { filename });
   },
 };

@@ -148,7 +148,7 @@ export const skillsApi = {
 
   /** 删除 Skill 备份 */
   async deleteBackup(backupId: string): Promise<boolean> {
-    return await invoke("delete_skill_backup", { backupId });
+    return await invoke("cc_switch_delete_skill_backup", { backupId });
   },
 
   /** 安装 Skill（统一安装） */
@@ -156,12 +156,12 @@ export const skillsApi = {
     skill: DiscoverableSkill,
     currentApp: AppId,
   ): Promise<InstalledSkill> {
-    return await invoke("install_skill_unified", { skill, currentApp });
+    return await invoke("cc_switch_install_skill_unified", { skill, currentApp });
   },
 
   /** 卸载 Skill（统一卸载） */
   async uninstallUnified(id: string): Promise<SkillUninstallResult> {
-    return await invoke("uninstall_skill_unified", { id });
+    return await invoke("cc_switch_uninstall_skill_unified", { id });
   },
 
   /** 从备份恢复 Skill */
@@ -169,12 +169,12 @@ export const skillsApi = {
     backupId: string,
     currentApp: AppId,
   ): Promise<InstalledSkill> {
-    return await invoke("restore_skill_backup", { backupId, currentApp });
+    return await invoke("cc_switch_restore_skill_backup", { backupId, currentApp });
   },
 
   /** 切换 Skill 的应用启用状态 */
   async toggleApp(id: string, app: AppId, enabled: boolean): Promise<boolean> {
-    return await invoke("toggle_skill_app", { id, app, enabled });
+    return await invoke("cc_switch_toggle_skill_app", { id, app, enabled });
   },
 
   /** 扫描未管理的 Skills */
@@ -186,7 +186,7 @@ export const skillsApi = {
   async importFromApps(
     imports: ImportSkillSelection[],
   ): Promise<InstalledSkill[]> {
-    return await invoke("import_skills_from_apps", { imports });
+    return await invoke("cc_switch_import_skills_from_apps", { imports });
   },
 
   /** 发现可安装的 Skills（从仓库获取） */
@@ -208,7 +208,7 @@ export const skillsApi = {
   async migrateStorage(
     target: "cc_switch" | "unified",
   ): Promise<MigrationResult> {
-    return await invoke("migrate_skill_storage", { target });
+    return await invoke("cc_switch_migrate_skill_storage", { target });
   },
 
   /** 搜索 skills.sh 公共目录 */
@@ -217,7 +217,7 @@ export const skillsApi = {
     limit: number,
     offset: number,
   ): Promise<SkillsShSearchResult> {
-    return await invoke("search_skills_sh", { query, limit, offset });
+    return await invoke("cc_switch_search_skills_sh", { query, limit, offset });
   },
 
   // ========== 兼容旧 API ==========
@@ -227,15 +227,15 @@ export const skillsApi = {
     if (app === "claude") {
       return await invoke("cc_switch_get_skills");
     }
-    return await invoke("get_skills_for_app", { app });
+    return await invoke("cc_switch_get_skills_for_app", { app });
   },
 
   /** 安装技能（兼容旧 API） */
   async install(directory: string, app: AppId = "claude"): Promise<boolean> {
     if (app === "claude") {
-      return await invoke("install_skill", { directory });
+      return await invoke("cc_switch_install_skill", { directory });
     }
-    return await invoke("install_skill_for_app", { app, directory });
+    return await invoke("cc_switch_install_skill_for_app", { app, directory });
   },
 
   /** 卸载技能（兼容旧 API） */
@@ -244,9 +244,9 @@ export const skillsApi = {
     app: AppId = "claude",
   ): Promise<SkillUninstallResult> {
     if (app === "claude") {
-      return await invoke("uninstall_skill", { directory });
+      return await invoke("cc_switch_uninstall_skill", { directory });
     }
-    return await invoke("uninstall_skill_for_app", { app, directory });
+    return await invoke("cc_switch_uninstall_skill_for_app", { app, directory });
   },
 
   // ========== 仓库管理 ==========
@@ -258,12 +258,12 @@ export const skillsApi = {
 
   /** 添加仓库 */
   async addRepo(repo: SkillRepo): Promise<boolean> {
-    return await invoke("add_skill_repo", { repo });
+    return await invoke("cc_switch_add_skill_repo", { repo });
   },
 
   /** 删除仓库 */
   async removeRepo(owner: string, name: string): Promise<boolean> {
-    return await invoke("remove_skill_repo", { owner, name });
+    return await invoke("cc_switch_remove_skill_repo", { owner, name });
   },
 
   // ========== ZIP 安装 ==========
@@ -278,6 +278,6 @@ export const skillsApi = {
     filePath: string,
     currentApp: AppId,
   ): Promise<InstalledSkill[]> {
-    return await invoke("install_skills_from_zip", { filePath, currentApp });
+    return await invoke("cc_switch_install_skills_from_zip", { filePath, currentApp });
   },
 };
