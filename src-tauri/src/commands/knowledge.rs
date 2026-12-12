@@ -166,20 +166,24 @@ fn fetch_document_with_conn(conn: &Connection, id: &str) -> Result<KbDocument, S
 
 #[command]
 pub async fn list_knowledge_bases() -> Result<Vec<KnowledgeBase>, String> {
-    let conn = get_connection();
-    let mut stmt = conn
-        .prepare(
-            "SELECT k.id, k.name, k.description, k.provider, k.api_base, k.api_key, k.embed_model, \
-             k.chunk_size, k.chunk_overlap, k.top_k, \
-             COALESCE((SELECT COUNT(*) FROM kb_documents d WHERE d.kb_id = k.id), 0) AS document_count, \
-             COALESCE((SELECT COUNT(*) FROM kb_chunks c WHERE c.kb_id = k.id), 0) AS chunk_count, \
-             k.created_at, k.updated_at \
-             FROM knowledge_bases k ORDER BY k.updated_at DESC",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], row_to_kb).map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        let mut stmt = conn
+            .prepare(
+                "SELECT k.id, k.name, k.description, k.provider, k.api_base, k.api_key, k.embed_model, \
+                 k.chunk_size, k.chunk_overlap, k.top_k, \
+                 COALESCE((SELECT COUNT(*) FROM kb_documents d WHERE d.kb_id = k.id), 0) AS document_count, \
+                 COALESCE((SELECT COUNT(*) FROM kb_chunks c WHERE c.kb_id = k.id), 0) AS chunk_count, \
+                 k.created_at, k.updated_at \
+                 FROM knowledge_bases k ORDER BY k.updated_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([], row_to_kb).map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 #[command]
@@ -194,28 +198,32 @@ pub async fn create_knowledge_base(
     chunk_overlap: Option<i32>,
     top_k: Option<i32>,
 ) -> Result<KnowledgeBase, String> {
-    let id = format!("kb-{}", Uuid::new_v4());
-    let conn = get_connection();
-    let encrypted_api_key = crate::db::encrypt_secret(&api_key.unwrap_or_default())?;
-    conn.execute(
-        "INSERT INTO knowledge_bases (id, name, description, provider, api_base, api_key, \
-         embed_model, chunk_size, chunk_overlap, top_k) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![
-            id,
-            name,
-            description.unwrap_or_default(),
-            provider.unwrap_or_else(|| "openai".to_string()),
-            api_base.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
-            encrypted_api_key,
-            embed_model.unwrap_or_else(|| "text-embedding-3-small".to_string()),
-            chunk_size.unwrap_or(500),
-            chunk_overlap.unwrap_or(50),
-            top_k.unwrap_or(5),
-        ],
-    )
-    .map_err(|e| e.to_string())?;
-    fetch_kb_with_conn(&conn, &id)
+    tauri::async_runtime::spawn_blocking(move || {
+        let id = format!("kb-{}", Uuid::new_v4());
+        let conn = get_connection();
+        let encrypted_api_key = crate::db::encrypt_secret(&api_key.unwrap_or_default())?;
+        conn.execute(
+            "INSERT INTO knowledge_bases (id, name, description, provider, api_base, api_key, \
+             embed_model, chunk_size, chunk_overlap, top_k) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                id,
+                name,
+                description.unwrap_or_default(),
+                provider.unwrap_or_else(|| "openai".to_string()),
+                api_base.unwrap_or_else(|| "https://api.openai.com/v1".to_string()),
+                encrypted_api_key,
+                embed_model.unwrap_or_else(|| "text-embedding-3-small".to_string()),
+                chunk_size.unwrap_or(500),
+                chunk_overlap.unwrap_or(50),
+                top_k.unwrap_or(5),
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+        fetch_kb_with_conn(&conn, &id)
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 #[command]
@@ -231,35 +239,43 @@ pub async fn update_knowledge_base(
     chunk_overlap: Option<i32>,
     top_k: Option<i32>,
 ) -> Result<KnowledgeBase, String> {
-    let api_key = api_key.as_deref().map(crate::db::encrypt_secret).transpose()?;
-    let mut conn = get_connection();
-    let tx = conn.transaction().map_err(|error| error.to_string())?;
-    let changed = tx.execute(
-        "UPDATE knowledge_bases SET
-            name = COALESCE(?2, name), description = COALESCE(?3, description),
-            provider = COALESCE(?4, provider), api_base = COALESCE(?5, api_base),
-            api_key = COALESCE(?6, api_key), embed_model = COALESCE(?7, embed_model),
-            chunk_size = COALESCE(?8, chunk_size), chunk_overlap = COALESCE(?9, chunk_overlap),
-            top_k = COALESCE(?10, top_k), updated_at = datetime('now')
-         WHERE id = ?1",
-        params![id, name, description, provider, api_base, api_key, embed_model,
-            chunk_size, chunk_overlap, top_k],
-    ).map_err(|error| error.to_string())?;
-    if changed == 0 {
-        return Err(format!("KnowledgeBase not found: {id}"));
-    }
-    let kb = fetch_kb_with_conn(&tx, &id)?;
-    tx.commit().map_err(|error| error.to_string())?;
-    Ok(kb)
+    tauri::async_runtime::spawn_blocking(move || {
+        let api_key = api_key.as_deref().map(crate::db::encrypt_secret).transpose()?;
+        let mut conn = get_connection();
+        let tx = conn.transaction().map_err(|error| error.to_string())?;
+        let changed = tx.execute(
+            "UPDATE knowledge_bases SET
+                name = COALESCE(?2, name), description = COALESCE(?3, description),
+                provider = COALESCE(?4, provider), api_base = COALESCE(?5, api_base),
+                api_key = COALESCE(?6, api_key), embed_model = COALESCE(?7, embed_model),
+                chunk_size = COALESCE(?8, chunk_size), chunk_overlap = COALESCE(?9, chunk_overlap),
+                top_k = COALESCE(?10, top_k), updated_at = datetime('now')
+             WHERE id = ?1",
+            params![id, name, description, provider, api_base, api_key, embed_model,
+                chunk_size, chunk_overlap, top_k],
+        ).map_err(|error| error.to_string())?;
+        if changed == 0 {
+            return Err(format!("KnowledgeBase not found: {id}"));
+        }
+        let kb = fetch_kb_with_conn(&tx, &id)?;
+        tx.commit().map_err(|error| error.to_string())?;
+        Ok(kb)
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 #[command]
 pub async fn delete_knowledge_base(id: String) -> Result<bool, String> {
-    let conn = get_connection();
-    let n = conn
-        .execute("DELETE FROM knowledge_bases WHERE id = ?1", params![id])
-        .map_err(|e| e.to_string())?;
-    Ok(n > 0)
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        let n = conn
+            .execute("DELETE FROM knowledge_bases WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 // ── 文档解析 ────────────────────────────────────────────────────────────
@@ -484,27 +500,35 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 
 #[command]
 pub async fn list_kb_documents(kb_id: String) -> Result<Vec<KbDocument>, String> {
-    let conn = get_connection();
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, kb_id, name, source_path, mime_type, size_bytes, char_count, \
-             chunk_count, status, error, created_at \
-             FROM kb_documents WHERE kb_id = ?1 ORDER BY created_at DESC",
-        )
-        .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map(params![kb_id], row_to_document)
-        .map_err(|e| e.to_string())?;
-    Ok(rows.filter_map(|r| r.ok()).collect())
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, kb_id, name, source_path, mime_type, size_bytes, char_count, \
+                 chunk_count, status, error, created_at \
+                 FROM kb_documents WHERE kb_id = ?1 ORDER BY created_at DESC",
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map(params![kb_id], row_to_document)
+            .map_err(|e| e.to_string())?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 #[command]
 pub async fn delete_kb_document(doc_id: String) -> Result<bool, String> {
-    let conn = get_connection();
-    let n = conn
-        .execute("DELETE FROM kb_documents WHERE id = ?1", params![doc_id])
-        .map_err(|e| e.to_string())?;
-    Ok(n > 0)
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection();
+        let n = conn
+            .execute("DELETE FROM kb_documents WHERE id = ?1", params![doc_id])
+            .map_err(|e| e.to_string())?;
+        Ok(n > 0)
+    })
+    .await
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 fn mark_failed_doc(
