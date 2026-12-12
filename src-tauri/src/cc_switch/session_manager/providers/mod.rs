@@ -7,3 +7,4 @@ pub mod hermes;
 pub mod openclaw;
 pub mod opencode;
 pub mod utils;
+pub mod desktop_logs;

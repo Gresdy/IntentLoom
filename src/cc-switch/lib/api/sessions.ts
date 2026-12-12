@@ -1,6 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { SessionMessage, SessionMeta } from "@cc-switch/types";
 
+export function sessionSourceKey(session: SessionMeta): string | undefined {
+  if (!session.sourcePath) return undefined;
+  return JSON.stringify([session.providerId, session.sessionId, session.sourcePath]);
+}
+
 export interface DeleteSessionOptions {
   providerId: string;
   sessionId: string;

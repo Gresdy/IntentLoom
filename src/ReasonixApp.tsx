@@ -51,6 +51,8 @@ import {
 
 import { useMessageStore } from "./stores/messageStore";
 import { ProjectsPanel } from "./components/LeftPanel/ProjectsPanel";
+import { useProjectStore } from "./stores/useProjectStore";
+import { PersonalWorkbench } from "./components/LeftPanel/PersonalWorkbench";
 import { MemoryPanel } from "./components/LeftPanel/MemoryPanel";
 import { KnowledgeBasePanel } from "./components/LeftPanel/KnowledgeBasePanel";
 import { PanelLoader } from "./components/common/PanelLoader";
@@ -108,6 +110,7 @@ function isNavKey(value: string | null): value is NavKey {
     value === "projects" ||
     value === "knowledge" ||
     value === "memory" ||
+    value === "personal" ||
     value === "settings"
   );
 }
@@ -118,6 +121,7 @@ const PANEL_TITLES: Record<NavKey, string> = {
   projects: "项目工作台",
   knowledge: "知识库",
   memory: "记忆",
+  personal: "个人工作台",
   settings: "设置",
 };
 
@@ -355,6 +359,11 @@ export const ReasonixApp: React.FC = () => {
   const handleNavClick = useCallback(
     (key: NavKey) => {
       const next = new URLSearchParams(searchParams);
+      if (key !== "settings") {
+        next.delete("projectView");
+        next.delete("localSession");
+        next.delete("view");
+      }
       if (key === "chat") {
         next.delete("panel");
       } else if (key === "settings") {
@@ -562,6 +571,7 @@ export const ReasonixApp: React.FC = () => {
         return (
           <Suspense fallback={<PanelLoader />}>
             <ProjectsPanel
+              initialTab={searchParams.get("projectView") === "changes" ? "changes" : "files"}
               canStartChat={!state.running}
               onStartChat={(path) => {
                 selectWorkspace(path);
@@ -571,8 +581,49 @@ export const ReasonixApp: React.FC = () => {
             />
           </Suspense>
         );
-      case "memory":
-        return <MemoryPanel />;
+      case "personal":
+        return <PersonalWorkbench
+          running={state.running}
+          activeId={currentConversationId ?? null}
+          onResume={(id) => {
+            const conversation = useConversationStore.getState().conversations.find((item) => item.id === id);
+            if (!conversation || (state.running && currentConversationId !== id)) return;
+            if (!state.running) {
+              const agent = ALL_AGENTS.find(({ id }) => id === (conversation.metadata?.agentId ?? "claude"));
+              if (agent) setCurrentApp(agent.id);
+              selectWorkspace(conversation.metadata?.workspace);
+              resumeSession(id);
+            }
+            setConversationView("chat");
+            handleNavClick("chat");
+          }}
+          onRead={(id) => {
+            const next = new URLSearchParams(searchParams);
+            next.set("panel", "memory");
+            next.set("localSession", id);
+            next.delete("view");
+            setSearchParams(next);
+          }}
+          onProject={(id, tab) => {
+            useProjectStore.getState().selectProject(id);
+            const next = new URLSearchParams(searchParams);
+            next.set("panel", "projects");
+            next.set("projectView", tab);
+            next.delete("view");
+            setSearchParams(next);
+          }}
+          onNavigate={handleNavClick}
+          onSettings={(tab) => {
+            const next = new URLSearchParams(searchParams);
+            next.set("view", "settings");
+            next.set("tab", tab);
+            setSearchParams(next);
+          }}
+        />;
+      case "memory": {
+        const session = searchParams.get("localSession") ?? undefined;
+        return <MemoryPanel key={session ?? "memory"} initialSession={session} />;
+      }
       case "knowledge":
         return (
           <Suspense fallback={<PanelLoader />}>
@@ -627,6 +678,10 @@ export const ReasonixApp: React.FC = () => {
         </div>
 
         <div className="sidebar__footer">
+          <button type="button" className={`sidebar__nav-item${activeNav === "personal" ? " active" : ""}`} onClick={() => handleNavClick("personal")} title="个人工作台" aria-current={activeNav === "personal" ? "page" : undefined}>
+            <span className="sidebar__nav-item-icon"><LayoutGrid size={18} /></span>
+            <span className="sidebar__nav-item-label">个人工作台</span>
+          </button>
           <button
             className="sidebar__nav-item"
             onClick={() => handleNavClick("settings")}
@@ -1167,4 +1222,4 @@ export const ReasonixApp: React.FC = () => {
 // 「知识库」内容走 SettingsDrawer 的 knowledge tab，但作为侧栏
 // 一级入口直接放在「项目管理」下面，点一下就跳到设置里的知识库面板，
 // 避免用户多绕一层齿轮。
-type NavKey = "chat" | "automation" | "projects" | "knowledge" | "memory" | "settings";
+type NavKey = "chat" | "automation" | "projects" | "knowledge" | "memory" | "personal" | "settings";

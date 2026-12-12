@@ -927,9 +927,9 @@ export function useReasonixController() {
       // directly (the status bar, the agent-switch confirm
       // dialog, …).
       if (conv && cli) {
-        const md = (conv.metadata ?? {}) as { agentId?: string };
-        if (md.agentId !== cli) {
-          updateConversation(conv.id, { metadata: { ...md, agentId: cli } });
+        const md = conv.metadata ?? {};
+        if (md.agentId !== cli || md.workspace !== cwd) {
+          updateConversation(conv.id, { metadata: { ...md, agentId: cli, workspace: cwd } });
         }
       }
       setStreaming(true);
@@ -1193,7 +1193,7 @@ export function useReasonixController() {
     [conversations, updateConversation],
   );
 
-  const selectWorkspace = useCallback((path: string) => {
+  const selectWorkspace = useCallback((path: string | undefined) => {
     setCwd(path);
     writePersistedCwd(path);
   }, []);

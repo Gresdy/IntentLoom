@@ -19,9 +19,9 @@ function loadMemories(): Memory[] {
   }
 }
 
-export function MemoryPanel() {
-  const [view, setView] = useState<"brain" | "sources">("brain");
-  const [sourcesOpened, setSourcesOpened] = useState(false);
+export function MemoryPanel({ initialSession }: { initialSession?: string } = {}) {
+  const [view, setView] = useState<"brain" | "sources">(initialSession ? "sources" : "brain");
+  const [sourcesOpened, setSourcesOpened] = useState(Boolean(initialSession));
   const [category, setCategory] = useState<MemoryCategory | "">("");
   const [memories, setMemories] = useState(loadMemories);
   const [query, setQuery] = useState("");
@@ -59,7 +59,7 @@ export function MemoryPanel() {
       <button type="button" aria-pressed={view === "brain"} onClick={() => setView("brain")}><Brain size={16} /> 记忆大脑</button>
       <button type="button" aria-pressed={view === "sources"} onClick={() => { setSourcesOpened(true); setView("sources"); }}>本地 Agent 来源</button>
     </div>
-    {sourcesOpened && <div hidden={view !== "sources"}><AgentMemorySources onCapture={(capture) => {
+    {sourcesOpened && <div hidden={view !== "sources"}><AgentMemorySources initialSession={initialSession} onCapture={(capture) => {
       select({ id: crypto.randomUUID(), ...capture });
       setView("brain");
     }} /></div>}

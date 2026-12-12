@@ -1,0 +1,25 @@
+.personal-workbench { max-width: 1360px; margin-inline: auto; }
+.workbench-columns { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.workbench-card { min-width: 0; border: 1px solid var(--border); border-radius: 13px; background: var(--bg-elev); overflow: hidden; }
+.workbench-heading { display: flex; justify-content: space-between; align-items: start; gap: 10px; padding: 16px; }
+.workbench-heading h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 650; }
+.workbench-heading svg, .workbench-list li > svg { color: var(--accent); flex-shrink: 0; }
+.workbench-heading p, .workbench-note { margin: 4px 0 0; font-size: 12px; color: var(--fg-dim); }
+.workbench-note { padding: 8px 16px 12px; }
+.workbench-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 16px 10px; color: var(--fg-dim); font-size: 12px; }
+.workbench-filters select, .personal-workbench button { border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg); padding: 6px 8px; font-size: 12px; }
+.workbench-filters select { max-width: min(190px, 100%); }
+.personal-workbench button { display: inline-flex; justify-content: center; align-items: center; gap: 5px; white-space: nowrap; }
+.personal-workbench button:enabled:hover { border-color: var(--accent); color: var(--accent); }
+.personal-workbench button:focus-visible, .workbench-filters select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.personal-workbench button:disabled { opacity: .55; }
+.workbench-list { list-style: none; margin: 0; padding: 0; }
+.workbench-list li { display: flex; gap: 8px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--border-soft); }
+.workbench-row-text { flex: 1; min-width: 0; }
+.workbench-row-text strong, .workbench-row-text small, .personal-workbench .workbench-project-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-row-text strong, .personal-workbench .workbench-project-name { font-size: 13px; font-weight: 600; }
+.workbench-row-text small { margin-top: 3px; font-size: 11px; color: var(--fg-dim); }
+.personal-workbench .workbench-project-name { max-width: 100%; padding: 0; border: 0; background: none; }
+.workbench-more { margin: 10px 14px; }
+.workbench-quick { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+@media (max-width: 1000px) { .workbench-columns { grid-template-columns: minmax(0, 1fr); } }

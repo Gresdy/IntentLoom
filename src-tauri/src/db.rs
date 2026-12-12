@@ -165,6 +165,8 @@ pub fn init() {
     )
     .expect("Failed to create product_changes table");
 
+    migrate_experts(&conn).expect("Failed to migrate experts schema");
+
     // Idempotent column-level migration for the `prompts` table. Older
     // installs only have id / name / content / created_at; the
     // Settings -> Prompts panel now reads description / enabled /
@@ -257,4 +259,39 @@ pub fn get_connection() -> std::sync::MutexGuard<'static, Connection> {
         .expect("Database not initialized")
         .lock()
         .expect("Failed to lock database connection")
+}
+
+fn migrate_experts(conn: &Connection) -> rusqlite::Result<()> {
+    let columns: std::collections::HashSet<String> = {
+        let mut stmt = conn.prepare("PRAGMA table_info(experts)")?;
+        let rows = stmt.query_map([], |row| row.get(1))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let transaction = conn.unchecked_transaction()?;
+    for (name, declaration) in [
+        ("project_id", "TEXT"), ("description", "TEXT NOT NULL DEFAULT ''"),
+        ("system_prompt", "TEXT NOT NULL DEFAULT ''"), ("color", "TEXT NOT NULL DEFAULT '#6366f1'"),
+        ("enabled", "INTEGER NOT NULL DEFAULT 1"), ("is_template", "INTEGER NOT NULL DEFAULT 0"),
+        ("department", "TEXT"), ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
+        ("skills", "TEXT"), ("mcp_servers", "TEXT"), ("knowledge_base", "TEXT"),
+        ("avatar", "TEXT"), ("model", "TEXT"), ("is_active", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !columns.contains(name) {
+            transaction.execute(&format!("ALTER TABLE experts ADD COLUMN {name} {declaration}"), [])?;
+        }
+    }
+    transaction.commit()
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_experts_keep_existing_rows_after_migration() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE experts(id TEXT PRIMARY KEY, name TEXT); INSERT INTO experts VALUES ('1','Saved');").unwrap();
+    migrate_experts(&conn).unwrap();
+    migrate_experts(&conn).unwrap();
+    let row = conn.query_row("SELECT name, enabled, is_active, sort_order FROM experts", [], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
+    }).unwrap();
+    assert_eq!(row, ("Saved".into(), 1, 0, 0));
 }

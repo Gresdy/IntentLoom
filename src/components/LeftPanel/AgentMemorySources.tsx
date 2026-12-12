@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FileText, MessageSquare, Plus, RefreshCw, Search } from "lucide-react";
 import { invoke } from "@/lib/tauri";
-import { sessionsApi } from "@cc-switch/lib/api/sessions";
+import { sessionsApi, sessionSourceKey } from "@cc-switch/lib/api/sessions";
 import { MemoryAgentSelect } from "./MemoryAgentSelect";
 import type { SessionMessage } from "@cc-switch/types";
 
@@ -19,6 +19,7 @@ export type MemoryDraft = { title: string; body: string; category: MemoryCategor
 const agentNames: Record<string, string> = {
   claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI",
   opencode: "OpenCode", openclaw: "OpenClaw", hermes: "Hermes",
+  workbuddy: "WorkBuddy", dsh: "DeepSeek Harness",
 };
 export const agentName = (id: string) => agentNames[id] ?? id;
 
@@ -36,7 +37,7 @@ function suggestedCategory(text: string): MemoryCategory | undefined {
   return undefined;
 }
 
-export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDraft) => void }) {
+export function AgentMemorySources({ onCapture, initialSession }: { initialSession?: string; onCapture: (draft: MemoryDraft) => void }) {
   const [kind, setKind] = useState<SourceKind>("sessions");
   const [sessionList, setSessionList] = useState<LoadResult<Source[]>>({});
   const [fileList, setFileList] = useState<LoadResult<Source[]>>({});
@@ -44,6 +45,7 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
+  const [pendingSession, setPendingSession] = useState(initialSession);
   const [selected, setSelected] = useState<Source>();
   const [messagePage, setMessagePage] = useState(1);
   const [detail, setDetail] = useState<LoadResult<SessionMessage[] | string>>({});
@@ -57,7 +59,7 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
       (sessions) => {
         if (!current) return;
         setSessionList({ value: sessions.flatMap((session) => session.sourcePath ? [{
-          id: JSON.stringify([session.providerId, session.sessionId, session.sourcePath]),
+          id: sessionSourceKey(session)!,
           kind: "sessions", agent: session.providerId, path: session.sourcePath,
           title: session.title || session.summary || session.sessionId,
           project: session.projectDir ?? undefined,
@@ -77,6 +79,16 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
     );
     return () => { current = false; };
   }, [revision]);
+
+  useEffect(() => {
+    if (!sessionList.value || !pendingSession) return;
+    const index = sessionList.value.findIndex((session) => session.id === pendingSession);
+    if (index >= 0) {
+      setSelected(sessionList.value[index]);
+      setPage(Math.ceil((index + 1) / PAGE_SIZE));
+      setPendingSession(undefined);
+    }
+  }, [pendingSession, sessionList.value]);
 
   useEffect(() => {
     if (!selected) return;
@@ -176,7 +188,7 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
         </>}
     </section> : <div className="memory-empty">
       <span className="memory-empty-icon"><FileText size={24} aria-hidden="true" /></span>
-      <h2>选择一个来源</h2>
+      <h2>{pendingSession && sessionList.value ? "找不到这条会话" : "选择一个来源"}</h2>
       <p>打开左侧的会话或文件，再把有用的内容保存为记忆。</p>
     </div>}
   </div>;

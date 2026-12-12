@@ -76,8 +76,8 @@ function FilePreview({ file }: { file: FileNode }) {
   return <pre className="project-file-content">{preview.content || "空文件"}</pre>;
 }
 
-function Explorer({ path }: { path: string }) {
-  const [tab, setTab] = useState<"files" | "changes">("files");
+function Explorer({ path, initialTab }: { path: string; initialTab: "files" | "changes" }) {
+  const [tab, setTab] = useState<"files" | "changes">(initialTab);
   const [files, setFiles] = useState<LoadState<FileNode[]>>({});
   const [changes, setChanges] = useState<LoadState<ProjectChange[] | null>>({});
   const [fileRevision, setFileRevision] = useState(0);
@@ -136,7 +136,8 @@ function Explorer({ path }: { path: string }) {
   </div>;
 }
 
-export function ProjectsPanel({ canStartChat, onStartChat }: {
+export function ProjectsPanel({ canStartChat, onStartChat, initialTab = "files" }: {
+  initialTab?: "files" | "changes";
   canStartChat: boolean;
   onStartChat: (path: string) => void;
 }) {
@@ -181,6 +182,6 @@ export function ProjectsPanel({ canStartChat, onStartChat }: {
       </div>
     </header>
     {error && <p role="alert" className="project-note">无法添加目录。{error}</p>}
-    {project && <Explorer key={JSON.stringify([project.path, revision])} path={project.path} />}
+    {project && <Explorer key={JSON.stringify([project.path, revision, initialTab])} path={project.path} initialTab={initialTab} />}
   </div>;
 }
