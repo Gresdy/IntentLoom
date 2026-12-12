@@ -218,10 +218,14 @@ pub async fn read_dir(dir_path: String) -> Result<Vec<FileNode>, String> {
             return Err(format!("Not a directory: {dir_path}"));
         }
 
+        let repo = git2::Repository::discover(&path).ok();
         let entries = std::fs::read_dir(path).map_err(|error| error.to_string())?;
         let mut nodes: Vec<FileNode> = entries
             .filter_map(|entry| {
                 let entry = entry.ok()?;
+                if !visible_project_entry(&entry.path(), repo.as_ref()) {
+                    return None;
+                }
                 let file_name = entry.file_name().to_string_lossy().to_string();
                 let file_path = entry.path().to_string_lossy().to_string();
                 let file_type = if entry.path().is_dir() {
@@ -305,32 +309,34 @@ pub async fn search_code(query: String, dir_path: String) -> Result<ProjectSearc
     .map_err(|error| error.to_string())?
 }
 
+fn visible_project_entry(path: &Path, repo: Option<&git2::Repository>) -> bool {
+    let Some(name) = path.file_name() else { return false };
+    let name = name.to_string_lossy();
+    !name.starts_with('.')
+        && !matches!(name.as_ref(), "node_modules" | "target" | "dist" | "vendor")
+        && !repo.is_some_and(|repo| {
+            repo.workdir()
+                .and_then(|root| path.strip_prefix(root).ok())
+                .is_some_and(|relative| repo.status_should_ignore(relative).unwrap_or(false))
+        })
+}
+
 fn search_project(root: &Path, query: &str) -> ProjectSearchResults {
     const MAX_ENTRIES: usize = 12_000;
     const MAX_FILE_BYTES: u64 = 1024 * 1024;
     const MAX_TOTAL_BYTES: usize = 80 * 1024 * 1024;
     const MAX_HITS: usize = 150;
+    let resolved_root = root.canonicalize().ok();
+    let root = resolved_root.as_deref().unwrap_or(root);
     let needle = query.to_lowercase();
     let mut hits = Vec::new();
     let mut bytes_read = 0;
-    let repo = git2::Repository::open(root).ok();
+    let repo = git2::Repository::discover(root).ok();
     let entries = walkdir::WalkDir::new(root)
         .follow_links(false)
         .sort_by_file_name()
         .into_iter()
-        .filter_entry(|entry| {
-            if entry.depth() == 0 {
-                return true;
-            }
-            let name = entry.file_name().to_string_lossy();
-            !name.starts_with('.')
-                && !matches!(name.as_ref(), "node_modules" | "target" | "dist" | "vendor")
-                && !repo.as_ref().is_some_and(|repo| {
-                    entry.path().strip_prefix(root).ok().is_some_and(|path| {
-                        repo.status_should_ignore(path).unwrap_or(false)
-                    })
-                })
-        });
+        .filter_entry(|entry| entry.depth() == 0 || visible_project_entry(entry.path(), repo.as_ref()));
     for (index, entry) in entries.enumerate() {
         if index >= MAX_ENTRIES || bytes_read >= MAX_TOTAL_BYTES || hits.len() == MAX_HITS {
             return ProjectSearchResults { hits, limited: true };
