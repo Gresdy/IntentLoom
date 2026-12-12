@@ -98,8 +98,6 @@ fn git_change(
 #[command]
 pub async fn project_git_changes(dir_path: String) -> Result<Option<Vec<ProjectChange>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        use git2::Status as S;
-
         let root = canonical_project_path(Path::new(&dir_path))?;
         // Open exactly this root. A registered subdirectory must never expose
         // files from its parent repository.
@@ -117,47 +115,99 @@ pub async fn project_git_changes(dir_path: String) -> Result<Option<Vec<ProjectC
             Err(error) if error.code() == git2::ErrorCode::NotFound => return Ok(None),
             Err(error) => return Err(error.to_string()),
         };
-        let mut options = git2::StatusOptions::new();
-        options
-            .include_untracked(true)
-            .recurse_untracked_dirs(true)
-            .renames_head_to_index(true);
-        let statuses = repo
-            .statuses(Some(&mut options))
-            .map_err(|error| error.to_string())?;
-        let changes = statuses
-            .iter()
-            .map(|entry| {
-                let status = entry.status();
-                ProjectChange {
-                    path: String::from_utf8_lossy(entry.path_bytes()).into_owned(),
-                    index: git_change(
-                        status,
-                        S::INDEX_NEW,
-                        S::INDEX_MODIFIED,
-                        S::INDEX_DELETED,
-                        S::INDEX_RENAMED,
-                        S::INDEX_TYPECHANGE,
-                    ),
-                    worktree: if status.contains(S::CONFLICTED) {
-                        "U".into()
-                    } else {
-                        git_change(
-                            status,
-                            S::WT_NEW,
-                            S::WT_MODIFIED,
-                            S::WT_DELETED,
-                            S::WT_RENAMED,
-                            S::WT_TYPECHANGE,
-                        )
-                    },
-                }
-            })
-            .collect();
-        Ok(Some(changes))
+        collect_project_changes(&repo, &root).map(Some)
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+fn collect_project_changes(
+    repo: &git2::Repository,
+    root: &Path,
+) -> Result<Vec<ProjectChange>, String> {
+    let mut changes = git_changes(repo, Path::new(""))?;
+    for name in repo
+        .worktrees()
+        .map_err(|error| error.to_string())?
+        .iter()
+        .flatten()
+    {
+        let worktree = repo
+            .find_worktree(name)
+            .map_err(|error| error.to_string())?;
+        let Ok(path) = worktree.path().canonicalize() else {
+            continue;
+        };
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        if relative.as_os_str().is_empty() {
+            continue;
+        }
+        let linked = git2::Repository::open(&path).map_err(|error| error.to_string())?;
+        if linked
+            .workdir()
+            .and_then(|dir| dir.canonicalize().ok())
+            .as_ref()
+            != Some(&path)
+        {
+            continue;
+        }
+        changes.extend(git_changes(&linked, relative)?);
+    }
+    changes.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(changes)
+}
+
+fn git_changes(repo: &git2::Repository, prefix: &Path) -> Result<Vec<ProjectChange>, String> {
+    use git2::Status as S;
+    let mut options = git2::StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .renames_head_to_index(true);
+    let statuses = repo
+        .statuses(Some(&mut options))
+        .map_err(|error| error.to_string())?;
+    Ok(statuses
+        .iter()
+        .map(|entry| {
+            let status = entry.status();
+            ProjectChange {
+                path: if prefix.as_os_str().is_empty() {
+                    String::from_utf8_lossy(entry.path_bytes()).into_owned()
+                } else {
+                    format!(
+                        "{}/{}",
+                        prefix
+                            .to_string_lossy()
+                            .replace(std::path::MAIN_SEPARATOR, "/"),
+                        String::from_utf8_lossy(entry.path_bytes())
+                    )
+                },
+                index: git_change(
+                    status,
+                    S::INDEX_NEW,
+                    S::INDEX_MODIFIED,
+                    S::INDEX_DELETED,
+                    S::INDEX_RENAMED,
+                    S::INDEX_TYPECHANGE,
+                ),
+                worktree: if status.contains(S::CONFLICTED) {
+                    "U".into()
+                } else {
+                    git_change(
+                        status,
+                        S::WT_NEW,
+                        S::WT_MODIFIED,
+                        S::WT_DELETED,
+                        S::WT_RENAMED,
+                        S::WT_TYPECHANGE,
+                    )
+                },
+            }
+        })
+        .collect())
 }
 
 #[command]
@@ -237,4 +287,40 @@ pub async fn open_directory(path: String) -> Result<(), String> {
     })
     .await
     .map_err(|error| format!("join error: {error}"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_refresh_discovers_linked_worktrees_inside_the_root() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path().join("project");
+        let repo = git2::Repository::init(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let signature = git2::Signature::now("IntentLoom", "test@example.invalid").unwrap();
+        let tree_id = repo.treebuilder(None).unwrap().write().unwrap();
+        let tree = repo.find_tree(tree_id).unwrap();
+        repo.commit(Some("HEAD"), &signature, &signature, "initial", &tree, &[])
+            .unwrap();
+
+        assert!(collect_project_changes(&repo, &root).unwrap().is_empty());
+
+        let linked = root.join("feature");
+        repo.worktree("feature", &linked, None).unwrap();
+        std::fs::write(linked.join("notes.txt"), "local").unwrap();
+
+        let external = temporary.path().join("external");
+        repo.worktree("external", &external, None).unwrap();
+        std::fs::write(external.join("private.txt"), "external").unwrap();
+
+        let changes = collect_project_changes(&repo, &root).unwrap();
+        assert!(changes
+            .iter()
+            .any(|change| change.path == "feature/notes.txt" && change.worktree == "A"));
+        assert!(!changes
+            .iter()
+            .any(|change| change.path.ends_with("private.txt")));
+    }
 }

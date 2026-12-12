@@ -79,7 +79,7 @@ IntentLoom 是一个桌面应用,给你 **一个聊天框 + 多套本地 AI 引�
 ## 工作台与上游集成
 
 - **聊天和轨迹**。React 会话界面由 `ReasonixApp` 组织，`reasonixAdapter` 把各引擎的消息和工具调用转换成统一事件。「轨迹」按会话显示事件顺序，支持筛选、搜索和查看调用详情。
-- **项目工作台**。在左侧「项目工作台」选择目录，浏览文件、预览 UTF-8 文本、查看 Git 暂存区与工作树状态，或直接在该目录里创建对话。参考 AionUi v2.2.2 的资源浏览器，文件和变更各自刷新，文件树可一键折叠。[AionUi v2.2.2](https://github.com/iOfficeAI/AionUi/releases/tag/v2.2.2)
+- **项目工作台**。在左侧「项目工作台」选择目录，浏览文件、预览 UTF-8 文本、查看 Git 暂存区与工作树状态，或直接在该目录里创建对话。参考 AionUi v2.2.2 的资源浏览器，文件和变更各自刷新，文件树可一键折叠，刷新变更时会发现项目目录内新建的关联 Git 工作树。[AionUi v2.2.2](https://github.com/iOfficeAI/AionUi/releases/tag/v2.2.2)
 - **供应商管理**。React 界面在 `src/cc-switch`，Rust 管理服务在 `src-tauri/src/cc_switch`。同步 CC Switch v4.0.52 中与现有客户端兼容的改动，包括订阅额度使用节奏、Claude 与 Claude Desktop 的 Fable 深链接、修改 Codex 模型 ID 时清除旧模型输入能力。[CC Switch v4.0.52](https://github.com/farion1231/cc-switch/releases/tag/v4.0.52)
 
 ## 架构
