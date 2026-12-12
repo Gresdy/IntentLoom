@@ -208,12 +208,16 @@ export function ExpertPanel(_props: Props) {
         .filter(Boolean),
     };
 
-    if (editing) {
-      await updateExpert(editing.id, payload);
-    } else {
-      await createExpert(undefined, payload);
+    try {
+      if (editing) {
+        await updateExpert(editing.id, payload);
+      } else {
+        await createExpert(undefined, payload);
+      }
+      setShowForm(false);
+    } catch (error) {
+      showToast(`保存专家失败：${String(error)}`, "error");
     }
-    setShowForm(false);
   }
 
   // 打开目录选择器导入 agency-agents-zh

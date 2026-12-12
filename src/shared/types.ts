@@ -104,7 +104,7 @@ export interface Expert {
   sortOrder?: number;
   skills?: string[];
   mcpServers?: string[];
-  knowledgeBase?: string;
+  knowledgeBase?: string[];
   avatar?: string;
   systemPrompt?: string;
   model?: string;

@@ -62,6 +62,33 @@ const DEFAULT_TEMPLATES: ExpertTemplate[] = [
   },
 ];
 
+type ExpertRecord = Omit<Expert, "skills" | "mcpServers" | "knowledgeBase"> & {
+  skills?: string | string[] | null;
+  mcpServers?: string | string[] | null;
+  knowledgeBase?: string | string[] | null;
+};
+
+function readExpertListField(value: ExpertRecord["skills"]): string[] {
+  let decoded: unknown = value;
+  if (typeof value === "string") {
+    try {
+      decoded = JSON.parse(value);
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(decoded) ? decoded.filter((item): item is string => typeof item === "string") : [];
+}
+
+function normalizeExpert(record: ExpertRecord): Expert {
+  return {
+    ...record,
+    skills: readExpertListField(record.skills),
+    mcpServers: readExpertListField(record.mcpServers),
+    knowledgeBase: readExpertListField(record.knowledgeBase),
+  };
+}
+
 interface ExpertsState {
   experts: Expert[];
   templates: ExpertTemplate[];
@@ -87,15 +114,15 @@ export const useExpertsStore = create<ExpertsState>((set, get) => ({
   loadExperts: async (projectId?: string) => {
     set({ loading: true, error: null });
     try {
-      const experts = await invoke<Expert[]>("list_experts", { projectId: projectId || null });
-      set({ experts, loading: false });
+      const experts = await invoke<ExpertRecord[]>("list_experts", { projectId: projectId || null });
+      set({ experts: experts.map(normalizeExpert), loading: false });
     } catch (e) {
       set({ error: String(e), loading: false });
     }
   },
 
   createExpert: async (projectId: string | undefined, expert: Partial<Expert>) => {
-    const newExpert = await invoke<Expert>("create_expert", {
+    const record = await invoke<ExpertRecord>("create_expert", {
       projectId: projectId || null,
       name: expert.name ?? "新专家",
       description: expert.description ?? "",
@@ -109,42 +136,28 @@ export const useExpertsStore = create<ExpertsState>((set, get) => ({
       isActive: expert.isActive ?? true,
       sortOrder: expert.sortOrder ?? 0,
     });
+    const newExpert = normalizeExpert(record);
     set((s) => ({ experts: [...s.experts, newExpert] }));
     return newExpert;
   },
 
   updateExpert: async (id: string, updates: Partial<Expert>) => {
-    // skills / mcp_servers / knowledge_base 转 JSON string
-    const skillsJson =
-      updates.skills !== undefined
-        ? JSON.stringify(updates.skills)
-        : undefined;
-    const mcpServersJson =
-      updates.mcpServers !== undefined
-        ? JSON.stringify(updates.mcpServers)
-        : undefined;
-    const knowledgeBaseJson =
-      updates.knowledgeBase !== undefined
-        ? JSON.stringify(updates.knowledgeBase)
-        : undefined;
-
-    await invoke("update_expert", {
+    const record = await invoke<ExpertRecord>("update_expert", {
       id,
       name: updates.name,
       description: updates.description,
       avatar: updates.avatar,
       systemPrompt: updates.systemPrompt,
-      skills: skillsJson,
-      mcpServers: mcpServersJson,
+      skills: updates.skills,
+      mcpServers: updates.mcpServers,
       model: updates.model,
-      knowledgeBase: knowledgeBaseJson,
+      knowledgeBase: updates.knowledgeBase,
       color: updates.color,
       isActive: updates.isActive,
       sortOrder: updates.sortOrder,
     });
-    set((s) => ({
-      experts: s.experts.map((e) => (e.id === id ? { ...e, ...updates } : e)),
-    }));
+    const saved = normalizeExpert(record);
+    set((s) => ({ experts: s.experts.map((e) => (e.id === id ? saved : e)) }));
   },
 
   deleteExpert: async (id: string) => {
