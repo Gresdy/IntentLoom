@@ -135,7 +135,7 @@ interface MessageState {
   clearNotices: () => void;
 
   // Stream reset
-  resetCurrentStream: () => void;
+  resetCurrentStream: (keepNotices?: boolean) => void;
   appendContent: (content: string) => void;
   replaceContent: (content: string) => void;
 }
@@ -385,8 +385,8 @@ export const useMessageStore = create<MessageState>((set, get) => ({
     set({ notices: [] });
   },
 
-  resetCurrentStream: () => {
-    set({
+  resetCurrentStream: (keepNotices = false) => {
+    set((state) => ({
       currentThinking: "",
       currentThinkingProcess: null,
       currentThinkingMeta: null,
@@ -395,8 +395,8 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       currentPermission: null,
       currentPlan: null,
       currentUsage: null,
-      notices: [],
-    });
+      notices: keepNotices ? state.notices : [],
+    }));
   },
   
   appendContent: (content) => {

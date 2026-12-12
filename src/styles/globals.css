@@ -811,7 +811,8 @@ body {
 .composer__send:disabled { opacity: 0.4; cursor: not-allowed; }
 
 .composer__cancel { background: #e5484d; }
-.composer__cancel:hover { background: #d23a3f; }
+.composer__cancel:not(:disabled):hover { background: #d23a3f; }
+.composer__cancel:disabled { opacity: 0.55; cursor: wait; }
 
 /* ── Popover dropdown (Menu.tsx) ── */
 /* Used by the composer's per-CLI mode and reasoning effort selectors.

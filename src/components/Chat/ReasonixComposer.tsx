@@ -18,6 +18,7 @@ import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, type SlashCommand } from "./S
 
 interface ComposerProps {
   running: boolean;
+  stopping?: boolean;
   /** Current CLI selection; used to gate which dropdowns render. */
   cli: AppId;
   /**
@@ -80,6 +81,7 @@ interface ComposerProps {
 
 export function Composer({
   running,
+  stopping = false,
   cli,
   isAvailable,
   modeSpec,
@@ -563,7 +565,9 @@ export function Composer({
               <button
                 className="composer__cancel"
                 onClick={onCancel}
-                title="取消 (Ctrl+C)"
+                disabled={stopping}
+                aria-label={stopping ? "正在停止生成" : "停止生成"}
+                title={stopping ? "正在停止生成" : "停止生成"}
               >
                 <Square size={14} />
               </button>

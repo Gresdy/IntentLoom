@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useEffect, useState } from "react";
+import { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import type { AppId } from "../shared/types";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "./tauri";
@@ -166,6 +166,7 @@ export interface ReasonixMeta {
 export interface ReasonixState {
   items: ReasonixItem[];
   running: boolean;
+  stopping: boolean;
   meta: ReasonixMeta | null;
   context: any;
   usage: {
@@ -323,6 +324,19 @@ function groupConsecutiveTools(items: ReasonixItem[]): ReasonixItem[] {
   }
   flush();
   return out;
+}
+
+type ChatStreamEvent =
+  | { type: "started" | "finished"; turnId: string }
+  | { type: "chunk"; turnId: string; line: string };
+
+interface ChatTurn {
+  id: string;
+  conversationId: string;
+  started: boolean;
+  stopRequested: boolean;
+  finished: boolean;
+  settled: boolean;
 }
 
 export function useReasonixController() {
@@ -558,10 +572,12 @@ export function useReasonixController() {
     return cwd ? { ...base, cwd } : base;
   }, [currentProvider, cwd]);
 
+  const [stopping, setStopping] = useState(false);
   const state: ReasonixState = useMemo(
     () => ({
       items,
       running: isStreaming,
+      stopping,
       meta,
       context: null,
       usage: null,
@@ -572,7 +588,7 @@ export function useReasonixController() {
       turnStartAt: isStreaming ? Date.now() : null,
       turnTokens: 0,
     }),
-    [items, isStreaming, meta],
+    [items, isStreaming, stopping, meta],
   );
 
   // === Dev hook: expose controller state for Playwright / devtools.
@@ -590,232 +606,138 @@ export function useReasonixController() {
     };
   }, [items, injectedItems]);
 
-  // Hoisted out of the useEffect so the catch block in
-  // `send` can unlisten the listeners after a failed send.
-  // The useEffect's cleanup function still owns the
-  // unsubscribe call on unmount.
-  let unlistenChunk: (() => void) | undefined;
-  let unlistenEnd: (() => void) | undefined;
+  const activeTurn = useRef<ChatTurn | undefined>(undefined);
+  const streamSubscription = useRef<Promise<() => void> | undefined>(undefined);
+
+  const releaseTurn = useCallback((turn: ChatTurn) => {
+    if (activeTurn.current !== turn) return;
+    activeTurn.current = undefined;
+    setStopping(false);
+    setStreaming(false);
+  }, [setStreaming]);
+
+  const stopNativeTurn = useCallback((turn: ChatTurn) => {
+    void invoke<boolean>("cancel_ai", { sessionId: turn.id }).then((stopped) => {
+      if (!stopped && activeTurn.current === turn && !turn.finished) {
+        turn.stopRequested = false;
+        setStopping(false);
+        useToastStore.getState().addToast({ type: "warning", message: "暂时无法停止生成，请重试。" });
+      }
+    }, (error) => {
+      if (activeTurn.current !== turn || turn.finished) return;
+      turn.stopRequested = false;
+      setStopping(false);
+      useToastStore.getState().addToast({ type: "error", message: `停止生成失败：${String(error)}` });
+    });
+  }, []);
 
   useEffect(() => {
-    const setupListeners = async () => {
-      unlistenChunk = await listen<string>("ai-stream-chunk", (event) => {
-        const raw = event.payload;
-        // `parseStreamChunk` returns an array — a single
-        // Claude Code assistant event with a mixed
-        // `content: [thinking, text, tool_use]` array
-        // produces three chunks in the right order, and
-        // the legacy single-chunk paths (Hermes, Codex,
-        // OpenCode, OpenClaw) produce one-element arrays.
-        // The per-chunk pipeline in this switch was
-        // already correct for one chunk; wrapping it in
-        // a for-loop is a no-op for the old adapters and
-        // the only change needed to support the new
-        // wire format.
-        const chunks = parseStreamChunk(raw);
-
-        // Fallback: not JSON or unrecognized shape. The historical
-        // behavior was to treat the whole line as text. Keep that
-        // contract so adapters that haven't migrated to the new
-        // event contract still render something visible.
-        if (chunks.length === 0) {
-          // T9: a stray `<thinking>...</thinking>` or
-          // `<answer>...</answer>` block in a non-JSON line must
-          // not leak into the transcript. The parser's structured
-          // path already routes `thinking_delta` chunks to
-          // `appendThinking`, so this strip is a safety net for
-          // adapters that emit thinking inline as text.
-        appendContent(stripSkillSuggest(stripThinkTags(raw)));
+    let disposed = false;
+    const subscription = listen<ChatStreamEvent>("intentloom-chat-stream", ({ payload }) => {
+      const turn = activeTurn.current;
+      if (disposed || !turn || turn.id !== payload.turnId || turn.finished) return;
+      if (payload.type === "started") {
+        turn.started = true;
+        if (turn.stopRequested) stopNativeTurn(turn);
         return;
-        }
-
-        for (const parsed of chunks) {
-        switch (parsed.kind) {
-          case "text":
-            // T9: same strip as the raw fallback above. The
-            // parser's `thinking` kind already goes to
-            // `appendThinking` below, so this only fires for
-            // adapters that interleave plain text and inline
-            // thinking in the same `text` event — Claude
-            // streaming-protocol users, for example, when a
-            // model emits `<answer>...</answer>` blocks inside
-            // its text delta. Belt-and-braces: never trust the
-            // wire to keep thinking and text on separate channels.
-            // The first text chunk also closes the live
-            // ThinkingDisplay card so the timer stops
-            // ticking — `appendThinking` opened it on the
-            // first `thinking_delta` and `finishThinking`
-            // stamps the final duration here. The card is
-            // kept around (status: "done") so the user can
-            // still re-open it to read the reasoning.
-            finishThinking();
-              const text = stripSkillSuggest(stripThinkTags(parsed.text));
-              if (parsed.mode === "snapshot") {
-                replaceContent(text);
-              } else {
-                appendContent(text);
-              }
-            break;
-          case "thinking":
-            // Open the live ThinkingDisplay card on the
-            // first thinking chunk. `beginThinking` is
-            // idempotent (it does NOT reset `startTime` on
-            // re-entry) so a wire-protocol shape with
-            // multiple `content_block_start` events before
-            // the first delta does not double-count elapsed
-            // seconds.
-            beginThinking();
-              if (parsed.mode === "snapshot") {
-                updateThinkingContent(parsed.text);
-              } else {
-            appendThinking(parsed.text);
-              }
-            break;
-          case "tool_call":
-            addToolCall(parsed.tool);
-            break;
-          case "tool_response":
-            addToolResponse({
-              toolCallId: parsed.id,
-              status: "success",
-              result: parsed.result,
-            });
-            // Attach the result to the matching tool call so
-            // the ToolCard body can render the actual output
-            // (Codex `command_execution.aggregated_output`,
-            // Claude `tool_result` body, generic payloads).
-            // Without this, `updateToolCall` only flips the
-            // status, and the body section stays empty —
-            // a confusing "完成" chip with no payload
-            // underneath.
-            if (parsed.id) {
-              updateToolCall(parsed.id, {
-                status: "completed",
-                result: parsed.result,
-              });
-            }
-            break;
-          case "plan":
-            setPlan(parsed.plan);
-            break;
-          case "permission":
-            setPermission({
-              id: parsed.id,
-              toolName: parsed.tool,
-              args: parsed.args,
-              status: "pending",
-            });
-            break;
-          case "notice":
-            // Hermes auth / network failure banner (T6). The
-            // parser detected 🔐-prefixed or status-code+phrase
-            // lines and surfaced them as a `notice` chunk so we
-            // render them as a styled red banner rather than
-            // folding them into the assistant message text.
-            // `addNotice` is in the messageStore; it dedupes
-            // identical consecutive lines so a retrying CLI
-            // doesn't spam the transcript.
-            addNotice(parsed.level, parsed.text);
-            break;
-          case "control":
-            // message_start/stop/delta and content_block_stop are
-            // protocol scaffolding; the end event itself is handled
-            // in the dedicated `ai-stream-end` listener.
-            break;
-        }
-        }
-      });
-
-      unlistenEnd = await listen("ai-stream-end", () => {
-        // Snapshot the live per-turn state before we reset it, so
-        // both the persisted message and the summary card reflect
-        // what actually happened this turn.
-        const conv = getCurrentConversation();
-        const tcs = useMessageStore.getState().currentToolCalls;
-        const plan = useMessageStore.getState().currentPlan;
-
-        // Persist the live tool calls / plan onto the assistant
-        // message so the transcript can render them as ToolCards /
-        // plan markers on reload. Without this, the live LoomPanel
-        // would show activity but the transcript would stay empty
-        // after the user navigates away.
-        if (conv && conv.messages.length > 0) {
-          const lastMsg = conv.messages[conv.messages.length - 1];
-          if (lastMsg.role === "assistant") {
-            // If the CLI produced no text content (e.g. it errored
-            // out before any text chunk landed, or its output
-            // stream was empty for some other reason), leave a
-            // visible placeholder in the transcript so the user
-            // never stares at a silent empty bubble. The notice
-            // channel above would have already shown the root
-            // cause; this is the "the assistant bubble is not
-            // actually empty" affordance.
-            const fallback =
-              lastMsg.content && lastMsg.content.length > 0
-              ? lastMsg.content
-              : "_(no response from CLI — see the red notice above for details)_";
-            updateLastMessage({
-              content: fallback,
-              toolCalls: tcs.length > 0 ? tcs : lastMsg.toolCalls,
-              plan: plan ?? lastMsg.plan,
-            });
-          }
-        }
-
-        if (conv) {
-          const tally = buildArtifactSummary(tcs);
-          if (hasAnyArtifact(tally)) {
-            setSummary(conv.id, tally);
-          }
-          // Mirror the live turn into the cross-conversation
-          // product_changes ledger. We do this here (not earlier)
-          // because the Rust write is synchronous-ish and would slow
-          // the streaming loop; once the turn is done the user is
-          // already waiting for a final response, so a single batch
-          // insert is invisible. Failures are caught inside the
-          // store and demoted to a console warning — the live tally
-          // above still works.
-          const agentId =
-            conv.metadata?.agentId ??
-            useModelStore.getState().currentApp ??
-            "claude";
-          void useProductChangesStore
-            .getState()
-            .recordBatch(conv.id, agentId, tcs);
-        }
-
-        setStreaming(false);
-        // Clear the per-turn state so the next `send()` starts clean
-        // and the live LoomPanel collapses back to "no current
-        // activity" (the transcript still shows what happened via
-        // the persisted tool calls / plan above).
-        resetCurrentStream();
-      });
-    };
-
-    setupListeners().catch((err) => {
-      // Vite dev (no Tauri shell) and edge cases where the IPC bridge
-      // isn't ready will reject the listen() promise. The UI is built
-      // around streaming events from the Rust backend, so there is
-      // nothing to render when they are missing — stay silent instead
-      // of crashing the whole component tree.
-      if (import.meta.env.DEV) {
-        // eslint-disable-next-line no-console
-        console.warn("[reasonixAdapter] stream listeners unavailable:", err);
       }
+
+      if (payload.type === "chunk") {
+        if (getCurrentConversation()?.id !== turn.conversationId) return;
+        const chunks = parseStreamChunk(payload.line);
+        if (chunks.length === 0) {
+          appendContent(stripSkillSuggest(stripThinkTags(payload.line)));
+          return;
+        }
+
+        for (const chunk of chunks) {
+          switch (chunk.kind) {
+            case "text": {
+              finishThinking();
+              const text = stripSkillSuggest(stripThinkTags(chunk.text));
+              if (chunk.mode === "snapshot") replaceContent(text);
+              else appendContent(text);
+              break;
+            }
+            case "thinking":
+              beginThinking();
+              if (chunk.mode === "snapshot") updateThinkingContent(chunk.text);
+              else appendThinking(chunk.text);
+              break;
+            case "tool_call":
+              addToolCall(chunk.tool);
+              break;
+            case "tool_response":
+              addToolResponse({
+                toolCallId: chunk.id,
+                status: "success",
+                result: chunk.result,
+              });
+              if (chunk.id) updateToolCall(chunk.id, { status: "completed", result: chunk.result });
+              break;
+            case "plan":
+              setPlan(chunk.plan);
+              break;
+            case "permission":
+              setPermission({
+                id: chunk.id,
+                toolName: chunk.tool,
+                args: chunk.args,
+                status: "pending",
+              });
+              break;
+            case "notice":
+              addNotice(chunk.level, chunk.text);
+              break;
+            case "control":
+              break;
+          }
+        }
+        return;
+      }
+
+      turn.finished = true;
+      const conv = getCurrentConversation();
+      if (conv?.id === turn.conversationId) {
+        const { currentToolCalls, currentPlan } = useMessageStore.getState();
+        const lastMessage = conv.messages[conv.messages.length - 1];
+        if (lastMessage?.role === "assistant") {
+          updateLastMessage({
+            content: lastMessage.content || (turn.stopRequested ? "生成已停止。" : "Agent 本轮未返回文本。"),
+            toolCalls: currentToolCalls.length ? currentToolCalls : lastMessage.toolCalls,
+            plan: currentPlan ?? lastMessage.plan,
+          });
+        }
+
+        const tally = buildArtifactSummary(currentToolCalls);
+        if (hasAnyArtifact(tally)) setSummary(conv.id, tally);
+        const agentId = conv.metadata?.agentId ?? useModelStore.getState().currentApp ?? "claude";
+        void useProductChangesStore.getState().recordBatch(conv.id, agentId, currentToolCalls);
+      }
+
+      resetCurrentStream(true);
+      if (turn.settled) releaseTurn(turn);
     });
+
+    streamSubscription.current = subscription;
+    void subscription.catch(() => {});
     return () => {
-      unlistenChunk?.();
-      unlistenEnd?.();
+      disposed = true;
+      if (streamSubscription.current === subscription) streamSubscription.current = undefined;
+      void subscription.then((unlisten) => unlisten(), () => {});
     };
   }, [
     getCurrentConversation,
     updateLastMessage,
-    setStreaming,
+    releaseTurn,
+    stopNativeTurn,
     appendContent,
     replaceContent,
     updateThinkingContent,
     appendThinking,
+    beginThinking,
+    finishThinking,
+    addNotice,
     addToolCall,
     addToolResponse,
     updateToolCall,
@@ -827,6 +749,7 @@ export function useReasonixController() {
 
   const send = useCallback(
     async (text: string) => {
+      if (activeTurn.current) return;
       let conv = getCurrentConversation();
       if (!conv) {
         conv = createConversation();
@@ -865,6 +788,16 @@ export function useReasonixController() {
         });
         return;
       }
+
+      const turn: ChatTurn = {
+        id: crypto.randomUUID(),
+        conversationId: conv.id,
+        started: false,
+        stopRequested: false,
+        finished: false,
+        settled: false,
+      };
+      activeTurn.current = turn;
 
       // Wipe any per-turn state carried over from a previous
       // interrupted stream. Without this, LoomPanel's tool/plan
@@ -935,6 +868,15 @@ export function useReasonixController() {
       setStreaming(true);
 
       try {
+        const subscription = streamSubscription.current;
+        if (!subscription) throw new Error("聊天事件通道尚未就绪");
+        await subscription;
+        if (turn.stopRequested) {
+          updateLastMessage({ content: "生成已停止。" });
+          releaseTurn(turn);
+          return;
+        }
+
         // Per-CLI mode + reasoning live in useComposerPrefsStore; the
         // Rust side (commands/ai.rs::stream_ai) reads them and forwards
         // to the matching adapter's build_stream_command, which is
@@ -1022,6 +964,7 @@ export function useReasonixController() {
           cli,
           message: text,
           conversationId: conv.id,
+          turnId: turn.id,
           projectPath: cwd ?? null,
           mode: resolveModeId(cli as AppId, composerState.modeByCli),
           reasoning: resolveReasoningId(
@@ -1032,7 +975,19 @@ export function useReasonixController() {
           env: Object.keys(env).length > 0 ? env : null,
           openclawSession: cli === "openclaw" ? resolveOpenclawSession() : null,
         });
+        turn.settled = true;
+        if (turn.finished) releaseTurn(turn);
       } catch (error) {
+        if (activeTurn.current !== turn) return;
+        if (turn.stopRequested) {
+          const current = getCurrentConversation();
+          const lastMessage = current?.messages[current.messages.length - 1];
+          if (current?.id === turn.conversationId && lastMessage?.role === "assistant" && !lastMessage.content) {
+            updateLastMessage({ content: "生成已停止。" });
+          }
+          releaseTurn(turn);
+          return;
+        }
         // The old behaviour folded the error string into the
         // assistant message with `appendContent`, which then
         // mixed it into the chat transcript where users would
@@ -1078,7 +1033,7 @@ export function useReasonixController() {
         // `useConversationStore`, which is what the transcript
         // actually renders.
         const cur = getCurrentConversation();
-        if (cur && cur.messages.length > 0) {
+        if (cur?.id === turn.conversationId && cur.messages.length > 0) {
           const last = cur.messages[cur.messages.length - 1];
           if (last.role === "assistant") {
             updateLastMessage({
@@ -1086,19 +1041,7 @@ export function useReasonixController() {
             });
           }
         }
-        // Unlisten the ai-stream-end listener so a late event
-        // replay cannot clobber the error we just wrote. The
-        // listener still has its own `⚠️ 发送失败:` marker
-        // guard, so the unlisten is belt-and-braces — but it
-        // also stops the listener from running any of its
-        // other cleanup (setStreaming / resetCurrentStream) on
-        // a phantom event, which would otherwise race the
-        // catch block's own setStreaming(false).
-        unlistenEnd?.();
-        unlistenChunk?.();
-        unlistenEnd = undefined;
-        unlistenChunk = undefined;
-        setStreaming(false);
+        releaseTurn(turn);
       }
     },
     [
@@ -1106,37 +1049,22 @@ export function useReasonixController() {
       createConversation,
       addMessageToCurrent,
       setStreaming,
+      releaseTurn,
       resetCurrentStream,
+      updateLastMessage,
+      updateConversation,
       addNotice,
       cwd,
     ],
   );
 
   const cancel = useCallback(() => {
-    // Stop the spinner immediately so the UI does not stay frozen
-    // for the few hundred ms it takes the kill signal to round-trip
-    // and the wait task to observe the child exit. The end event
-    // handler will set streaming back to false (it's already false
-    // here, so the call is a no-op), and the persisted transcript
-    // will end at whatever the last completed chunk was.
-    setStreaming(false);
-    const conv = getCurrentConversation();
-    if (!conv) return;
-    // Fire-and-forget: a cancel that fails (e.g. the process already
-    // exited) is fine — the registry returns false and the user
-    // simply gets the natural "ai-stream-end" event instead.
-    void invoke("cancel_ai", { sessionId: conv.id }).catch((err) => {
-      // Backend unreachable in vite dev is the common case; demote
-      // to console.warn so the console isn't spammed on every click.
-      if (import.meta.env.DEV) {
-        // eslint-disable-next-line no-console
-        console.warn("[reasonixAdapter] cancel_ai failed:", err);
-      } else {
-        // eslint-disable-next-line no-console
-        console.error("cancel_ai failed:", err);
-      }
-    });
-  }, [setStreaming, getCurrentConversation]);
+    const turn = activeTurn.current;
+    if (!turn || turn.stopRequested || turn.finished) return;
+    turn.stopRequested = true;
+    setStopping(true);
+    if (turn.started) stopNativeTurn(turn);
+  }, [stopNativeTurn]);
 
   const approve = useCallback(async (id: string, allow: boolean) => {
     if (allow) {
@@ -1147,8 +1075,10 @@ export function useReasonixController() {
   }, []);
 
   const newSession = useCallback(() => {
+    if (activeTurn.current) return;
+    resetCurrentStream();
     createConversation();
-  }, [createConversation]);
+  }, [createConversation, resetCurrentStream]);
 
   const listSessions = useCallback(async () => {
     return conversations.map((c) => ({
@@ -1162,12 +1092,11 @@ export function useReasonixController() {
     }));
   }, [conversations]);
 
-  const resumeSession = useCallback(
-    (path: string) => {
+  const resumeSession = useCallback((path: string) => {
+    if (activeTurn.current) return;
+    resetCurrentStream();
     selectConversation(path);
-    },
-    [selectConversation],
-  );
+  }, [resetCurrentStream, selectConversation]);
 
   const deleteSessionFn = useCallback(
     (path: string) => {

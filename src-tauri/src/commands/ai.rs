@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::process::Stdio;
 use std::sync::Mutex;
 use tauri::{command, AppHandle, Emitter, Manager};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 use tokio::process::Command;
 
 const ALLOWED_CHILD_ENV_KEYS: &[&str] = &[
@@ -37,43 +37,24 @@ fn apply_allowed_env(cmd: &mut Command, env: &HashMap<String, String>) {
 use crate::agents::{find_adapter, StreamOptions};
 use crate::agents::resolve_binary;
 
-/// Registry of in-flight AI CLI children, keyed by the session id
-/// emitted from `stream_ai`. The frontend calls
-/// `cancel_ai(session_id)` to interrupt a long-running turn without
-/// killing the whole Tauri process — today every "running" chat is one
-/// spawned child, so cancelling the child is the right granularity.
-///
-/// We store just the PID (not the `Child` itself) for two reasons:
-///   1. `child.wait()` and `child.start_kill()` both need `&mut self`,
-///      and there is no way to hold the `Child` inside the registry
-///      while the wait task is borrowing it. PID-based kill avoids
-///      that mutex dance entirely.
-///   2. The PID survives even after the wait task has taken ownership
-///      of the child, so cancel can fire any time after spawn.
+/// Native chat process groups keyed by the frontend's unique turn id.
 #[derive(Default)]
 pub struct AiProcessRegistry {
-    /// session_id -> OS pid. Entries are inserted after a successful
-    /// `child.spawn()` and removed in the wait task's exit branch
-    /// (success or error). Cancelling a session removes the entry
-    /// *before* sending the signal, so a second cancel is a no-op.
     inner: Mutex<HashMap<String, u32>>,
 }
 
 impl AiProcessRegistry {
-    /// Insert (session_id, pid) so a subsequent `cancel_ai` can find
-    /// it. The caller has just spawned the child and the OS has
-    /// assigned a pid; we only fail loudly if the registry mutex is
-    /// poisoned (someone else panicked while holding it).
-    pub fn register(&self, session_id: &str, pid: u32) {
-        self.inner
-            .lock()
-            .expect("AiProcessRegistry mutex poisoned")
-            .insert(session_id.to_string(), pid);
+    pub fn register(&self, session_id: &str, pid: u32) -> Result<(), String> {
+        let mut entries = self.inner.lock().expect("AiProcessRegistry mutex poisoned");
+        match entries.entry(session_id.to_owned()) {
+            std::collections::hash_map::Entry::Vacant(entry) => {
+                entry.insert(pid);
+                Ok(())
+            }
+            std::collections::hash_map::Entry::Occupied(_) => Err("This AI turn is already running".into()),
+        }
     }
 
-    /// Drop the (session_id, pid) entry. Called from the wait task on
-    /// every exit path, and from `cancel_ai` after the kill has been
-    /// dispatched. Idempotent — removing a missing key is fine.
     pub fn unregister(&self, session_id: &str) -> Option<u32> {
         self.inner
             .lock()
@@ -81,12 +62,8 @@ impl AiProcessRegistry {
             .remove(session_id)
     }
 
-    /// Look up the pid for a session_id without removing it. Used by
-    /// tests; the live cancel path uses [`take_for_cancel`] so a
-    /// second cancel doesn't double-send SIGTERM.
-    ///
-    /// [`take_for_cancel`]: Self::take_for_cancel
-    pub fn lookup(&self, session_id: &str) -> Option<u32> {
+    #[cfg(test)]
+    fn lookup(&self, session_id: &str) -> Option<u32> {
         self.inner
             .lock()
             .expect("AiProcessRegistry mutex poisoned")
@@ -94,31 +71,27 @@ impl AiProcessRegistry {
             .copied()
     }
 
-    /// Remove and return the pid for a session_id, if any. Used by
-    /// `cancel_ai` so a second cancel targeting the same session is
-    /// observable (returns `None`).
-    pub fn take_for_cancel(&self, session_id: &str) -> Option<u32> {
-        self.inner
-            .lock()
-            .expect("AiProcessRegistry mutex poisoned")
-            .remove(session_id)
+    fn stop(&self, session_id: &str) -> Result<bool, String> {
+        let entries = self.inner.lock().expect("AiProcessRegistry mutex poisoned");
+        let Some(&pid) = entries.get(session_id) else { return Ok(false) };
+        if !kill_process(pid) {
+            return Err(format!("Failed to stop Agent process group {pid}"));
+        }
+        Ok(true)
     }
 }
 
-/// Send SIGTERM to `pid` on unix, `taskkill /F /T /PID` on Windows.
-/// Returns `true` if the signal was dispatched (the OS may still
-/// refuse to honour it for a non-existent / owned-by-another-user
-/// process — that case is the caller's problem, not ours).
+/// Stop the process group created for an Agent CLI turn.
 fn kill_process(pid: u32) -> bool {
     #[cfg(unix)]
     {
-        // Safety: libc::kill takes a pid and a signal number. We
-        // explicitly pass SIGTERM (not SIGKILL) so the child gets a
-        // chance to flush stdout / release locks before exiting. The
-        // wait task will observe the exit and clean up the registry
-        // entry on its own; cancel_ai also removes the entry to make
-        // a second cancel observable.
-        unsafe { libc::kill(pid as i32, libc::SIGTERM) == 0 }
+        let Ok(pid) = i32::try_from(pid) else { return false };
+        if pid <= 1 {
+            return false;
+        }
+        // A negative PID addresses the process group. Every registered child
+        // starts in its own group, so inherited pipes close with its descendants.
+        unsafe { libc::kill(-pid, libc::SIGTERM) == 0 }
     }
     #[cfg(windows)]
     {
@@ -323,14 +296,44 @@ pub async fn call_ai(
     }
 }
 
-/// Streaming call: spawns the CLI, reads stdout line by line, and emits
-/// `ai-stream-chunk` / `ai-stream-end` events through the Tauri event bus.
-/// The chunk event carries the raw line as a string payload (the React side
-/// listens with `listen<string>('ai-stream-chunk', ...)`); the end event
-/// carries either `"ok"` or `"exit: <code>"`. Returns the final session id
-/// once the process exits. The optional `mode` and `reasoning` strings
-/// are forwarded to the adapter so the per-CLI composer dropdowns land
-/// on the CLI's argv verbatim.
+#[derive(Clone, serde::Serialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+enum ChatStreamEvent<'a> {
+    Started { turn_id: &'a str },
+    Chunk { turn_id: &'a str, line: String },
+    Finished { turn_id: &'a str },
+}
+
+async fn drain_stderr(mut reader: impl AsyncRead + Unpin) -> Vec<u8> {
+    const LIMIT: usize = 8192;
+    let mut captured = Vec::with_capacity(LIMIT);
+    let mut buffer = [0u8; 1024];
+    while let Ok(count) = reader.read(&mut buffer).await {
+        if count == 0 {
+            break;
+        }
+        // Keep the pipe open and consume all output even after the preview is full.
+        let kept = count.min(LIMIT - captured.len());
+        captured.extend_from_slice(&buffer[..kept]);
+    }
+    captured
+}
+
+fn stderr_preview(bytes: &[u8]) -> String {
+    let text: String = String::from_utf8_lossy(bytes)
+        .chars()
+        .filter(|ch| !ch.is_control() || matches!(ch, '\n' | '\t'))
+        .collect();
+    let text = text.trim();
+    if text.len() <= 2048 {
+        return text.to_owned();
+    }
+    let boundary = text.char_indices().rfind(|(start, _)| *start <= 2048)
+        .map_or(0, |(start, _)| start);
+    format!("{}…", &text[..boundary])
+}
+
+/// Stream CLI output with the native turn id attached to every event.
 #[command]
 pub async fn stream_ai(
     app: AppHandle,
@@ -357,7 +360,6 @@ pub async fn stream_ai(
     // reach it without re-resolving. We also keep the `pid` local so
     // the unregister call doesn't have to re-read the map.
     let registry = app.state::<AiProcessRegistry>();
-    let mut registered_pid: Option<u32> = None;
     // Reject unknown ids early so the call site doesn't get a half-baked
     // Command back from the default shape.
     if find_adapter(&cli).is_none() {
@@ -383,82 +385,37 @@ pub async fn stream_ai(
         env: env.unwrap_or_default(),
         openclaw_session,
     };
-    let mut child = build_command(&cli, &prompt, &opts)?
-        .spawn()
-        .map_err(|e| format!("Failed to spawn {cli}: {e}"))?;
-    // Register the pid BEFORE handing the child to the wait task so a
-    // cancel that races the spawn can still find a process to kill.
-    // tokio::process::Child::id() returns `Option<u32>`; the OS
-    // always assigns a pid for `spawn()` on unix, but on Windows the
-    // child may be created without a handle until the first syscall.
-    // We treat None as "not cancellable" rather than failing the
-    // whole stream — the chat will still work, just no cancel.
-    if let Some(pid) = child.id() {
-        registry.register(&sid, pid);
-        registered_pid = Some(pid);
-    }
+    let mut command = build_command(&cli, &prompt, &opts)?;
+    command.kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command.spawn().map_err(|e| format!("Failed to spawn {cli}: {e}"))?;
+    let pid = child.id().ok_or("The Agent process has no identifier")?;
+    registry.register(&sid, pid)?;
 
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or_else(|| "No stdout".to_string())?;
+    let Some(stdout) = child.stdout.take() else {
+        registry.unregister(&sid);
+        return Err("No stdout".to_string());
+    };
 
+    let _ = app.emit("intentloom-chat-stream", ChatStreamEvent::Started { turn_id: &sid });
     let app_for_lines = app.clone();
+    let streaming_id = sid.clone();
     let reader_handle = tokio::spawn(async move {
         let mut reader = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = reader.next_line().await {
             if line.is_empty() {
                 continue;
             }
-            // Frontend listens for string payload on ai-stream-chunk, so we
-            // emit the raw line directly. session_id still lives on the
-            // closure-captured `sid` if consumers need it later.
-            let _ = app_for_lines.emit("ai-stream-chunk", line);
+            let _ = app_for_lines.emit("intentloom-chat-stream", ChatStreamEvent::Chunk {
+                turn_id: &streaming_id,
+                line,
+            });
         }
     });
 
-    // Drain stderr concurrently with stdout. The previous code
-    // piped stderr (Stdio::piped()) but never read it, which had
-    // two failure modes:
-    //   1. Successful-but-noisy CLIs (e.g. Claude writing a
-    //      deprecation warning to stderr) would block on write
-    //      once the OS pipe buffer (64 KB on linux) filled up,
-    //      stalling `child.wait()` indefinitely.
-    //   2. Failed CLIs write their error message to stderr
-    //      (auth 401, network error, "unknown model" etc.) but
-    //      the user only saw the bare exit code because we
-    //      never carried the diagnostic back. Now we collect
-    //      up to ~8 KB of stderr so the failure is actionable.
-    let stderr_handle = child
-        .stderr
-        .take()
-        .map(|stderr| {
-            tokio::spawn(async move {
-                let mut buf: Vec<u8> = Vec::with_capacity(4096);
-                let mut tmp = [0u8; 1024];
-                use tokio::io::AsyncReadExt;
-                let mut reader = stderr;
-                // Bound the read so a chatty CLI does not eat
-                // unbounded memory. 8 KB is enough for the
-                // 99% case (auth, model, network errors are
-                // all well under 1 KB).
-                while buf.len() < 8192 {
-                    match reader.read(&mut tmp).await {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            buf.extend_from_slice(&tmp[..n]);
-                        }
-                        Err(_) => break,
-                    }
-                }
-                buf
-            })
-        });
+    let stderr_handle = child.stderr.take().map(|stderr| tokio::spawn(drain_stderr(stderr)));
 
-    // Wrap the wait + end event in a closure so every exit path
-    // (Ok / Err / early return on stdin grab) unregisters the pid
-    // exactly once. We use a block instead of a `?` early-return so
-    // the cleanup is unconditional.
     let result: Result<String, String> = async {
         let status = child
             .wait()
@@ -466,77 +423,33 @@ pub async fn stream_ai(
             .map_err(|e| format!("Process wait failed: {e}"))?;
 
         let _ = reader_handle.await;
-        // Collect stderr (bounded by the drain task above). On
-        // a non-zero exit, the stderr text is the most useful
-        // diagnostic Claude / Codex / Gemini ever produces —
-        // it carries the actual API error, model name
-        // typo, OAuth failure, etc. We surface it verbatim
-        // after the exit code so the frontend's
-        // `friendlySendError` can pick the right branch.
-        let stderr_text: String = match stderr_handle {
-            Some(h) => h
-                .await
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|b: &u8| (0x21..=0x7e).contains(b) || matches!(b, b'\n' | b'\t' | b' '))
-                .map(|b: u8| b as char)
-                .collect(),
-            None => String::new(),
+        let stderr_bytes = match stderr_handle {
+            Some(task) => task.await.unwrap_or_default(),
+            None => Vec::new(),
         };
-        let stderr_trimmed = stderr_text.trim().to_string();
 
-        let end_event = if status.success() {
-            "ok".to_string()
-        } else {
-            format!(
-                "exit: {}",
-                status.code().unwrap_or(-1)
-            )
-        };
-        let _ = app.emit("ai-stream-end", end_event);
+        app.emit("intentloom-chat-stream", ChatStreamEvent::Finished { turn_id: &sid })
+            .map_err(|error| format!("Failed to deliver chat completion: {error}"))?;
 
         if status.success() {
-            Ok(sid.clone())
+            return Ok(sid.clone());
+        }
+        let code = status.code().unwrap_or(-1);
+        let preview = stderr_preview(&stderr_bytes);
+        if preview.is_empty() {
+            Err(format!("AI CLI exited with {code}"))
         } else {
-            let code = status.code().unwrap_or(-1);
-            if stderr_trimmed.is_empty() {
-                Err(format!("AI CLI exited with {code}"))
-            } else {
-                // Cap stderr at 2 KB so the IPC error string
-                // stays reasonable; the Rust → JS bridge can
-                // carry that much without issue and the user
-                // gets the first ~30 lines of the diagnostic
-                // (usually the first line is enough).
-                let tail = if stderr_trimmed.len() > 2048 {
-                    format!("{}…", &stderr_trimmed[..2048])
-                } else {
-                    stderr_trimmed
-                };
-                Err(format!("AI CLI exited with {code}: {tail}"))
-            }
+            Err(format!("AI CLI exited with {code}: {preview}"))
         }
     }
     .await;
 
-    if let Some(pid) = registered_pid.take() {
-        // Sanity check: if the registry still has a different pid
-        // (cancel removed ours mid-wait), don't overwrite.
-        if let Some(stored) = registry.lookup(&sid) {
-            if stored == pid {
-                registry.unregister(&sid);
-            }
-        } else {
-            // Already removed by cancel_ai; nothing to do.
-            let _ = pid;
-        }
-    }
+    registry.unregister(&sid);
 
     result
 }
 
-/// Friendly wrapper used by the React chat surface
-/// (`reasonixAdapter`). Forwards to [`stream_ai`] so the same
-/// `ai-stream-chunk` / `ai-stream-end` event contract is honored end-to-end.
+/// Run an identified chat turn for the desktop conversation.
 /// The optional `project_path` is prepended as a `[cwd: ...]` hint that
 /// CLI tools can pick up if they want to scope the run. The `mode` and
 /// `reasoning` strings are read from the composer's per-CLI dropdowns.
@@ -555,6 +468,7 @@ pub async fn send_chat_message(
     cli: String,
     message: String,
     conversation_id: String,
+    turn_id: Option<String>,
     project_path: Option<String>,
     mode: Option<String>,
     reasoning: Option<String>,
@@ -571,7 +485,7 @@ pub async fn send_chat_message(
         app,
         cli,
         prompt,
-        Some(conversation_id),
+        turn_id.or_else(|| Some(conversation_id.clone())),
         mode,
         reasoning,
         model,
@@ -580,54 +494,89 @@ pub async fn send_chat_message(
         openclaw_session,
     )
     .await
+    .map(|_| conversation_id)
 }
 
 #[command]
-pub async fn cancel_ai(
-    registry: tauri::State<'_, AiProcessRegistry>,
-    session_id: String,
-) -> Result<bool, String> {
-    // Take the pid out of the registry *first* so a second cancel
-    // targeting the same session observes "nothing to do" instead of
-    // sending a duplicate SIGTERM. If the wait task had already
-    // unregister()d on natural exit, this returns None and we report
-    // false — the caller's UI is in the same state either way.
-    let pid = registry.take_for_cancel(&session_id);
-    match pid {
-        Some(pid) => {
-            let dispatched = kill_process(pid);
-            if !dispatched {
-                tracing::warn!(pid, session_id, "cancel_ai: kill returned false");
-            }
-            Ok(dispatched)
-        }
-        None => Ok(false),
-    }
+pub async fn cancel_ai(app: AppHandle, session_id: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<AiProcessRegistry>().stop(&session_id)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn stderr_keeps_the_pipe_open_after_the_preview_is_full() {
+        use tokio::io::AsyncWriteExt;
+
+        let (reader, mut writer) = tokio::io::duplex(256);
+        let task = tokio::spawn(drain_stderr(reader));
+        writer.write_all(&vec![b'x'; 128 * 1024]).await.unwrap();
+        writer.shutdown().await.unwrap();
+        let captured = task.await.unwrap();
+        assert_eq!(captured.len(), 8192);
+        assert!(captured.iter().all(|byte| *byte == b'x'));
+    }
+
+    #[test]
+    fn stderr_preview_preserves_unicode_and_cuts_at_a_character_boundary() {
+        assert_eq!(stderr_preview("模型错误\u{001b}".as_bytes()), "模型错误");
+        let message = "错".repeat(1000);
+        let preview = stderr_preview(message.as_bytes());
+        assert!(preview.ends_with('…'));
+        assert_eq!(preview.trim_end_matches('…'), "错".repeat(682));
+    }
+
+    #[test]
+    fn stream_event_payload_identifies_its_turn() {
+        let event = ChatStreamEvent::Chunk { turn_id: "turn-1", line: "answer".into() };
+        assert_eq!(
+            serde_json::to_value(event).unwrap(),
+            serde_json::json!({ "type": "chunk", "turnId": "turn-1", "line": "answer" }),
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_reaches_descendants_that_hold_the_stdout_pipe() {
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "sleep 60 &\nprintf 'ready\\n'\nwait"])
+            .stdout(Stdio::piped())
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        let pid = child.id().unwrap();
+        let mut stdout = BufReader::new(child.stdout.take().unwrap()).lines();
+        let timeout = std::time::Duration::from_secs(5);
+        assert_eq!(tokio::time::timeout(timeout, stdout.next_line()).await.unwrap().unwrap().as_deref(), Some("ready"));
+        assert!(kill_process(pid));
+        assert!(!tokio::time::timeout(timeout, child.wait()).await.unwrap().unwrap().success());
+        assert!(tokio::time::timeout(timeout, stdout.next_line()).await.unwrap().unwrap().is_none());
+    }
+
     // -- AiProcessRegistry --
 
     #[test]
     fn registry_register_then_lookup_returns_pid() {
         let r = AiProcessRegistry::default();
-        r.register("s-1", 1234);
+        r.register("s-1", 1234).unwrap();
         assert_eq!(r.lookup("s-1"), Some(1234));
         assert_eq!(r.lookup("s-missing"), None);
     }
 
     #[test]
-    fn registry_take_for_cancel_removes_entry() {
+    fn registry_keeps_one_process_per_turn() {
         let r = AiProcessRegistry::default();
-        r.register("s-1", 1234);
-        // First take returns the pid and removes the entry — a
-        // second cancel targeting the same session observes nothing.
-        assert_eq!(r.take_for_cancel("s-1"), Some(1234));
-        assert_eq!(r.take_for_cancel("s-1"), None);
-        assert_eq!(r.lookup("s-1"), None);
+        r.register("s-1", 1234).unwrap();
+        assert!(r.register("s-1", 1235).is_err());
+        assert_eq!(r.lookup("s-1"), Some(1234));
+        assert!(!r.stop("unregistered-turn").unwrap());
     }
 
     #[test]
@@ -638,7 +587,7 @@ mod tests {
         // branch, so it must not panic when the entry was already
         // taken by cancel_ai.
         assert_eq!(r.unregister("never-registered"), None);
-        r.register("s-1", 42);
+        r.register("s-1", 42).unwrap();
         assert_eq!(r.unregister("s-1"), Some(42));
         assert_eq!(r.unregister("s-1"), None);
     }
@@ -647,7 +596,7 @@ mod tests {
     fn registry_handles_many_concurrent_sessions() {
         let r = AiProcessRegistry::default();
         for i in 0..50u32 {
-            r.register(&format!("s-{i}"), 1000 + i);
+            r.register(&format!("s-{i}"), 1000 + i).unwrap();
         }
         // Lookup all of them back; the order doesn't matter but
         // every entry must be there.
@@ -656,7 +605,7 @@ mod tests {
         }
         // Take even-indexed ones out; odd ones stay.
         for i in (0..50u32).step_by(2) {
-            assert_eq!(r.take_for_cancel(&format!("s-{i}")), Some(1000 + i));
+            assert_eq!(r.unregister(&format!("s-{i}")), Some(1000 + i));
         }
         for i in 0..50u32 {
             let expected = if i % 2 == 0 { None } else { Some(1000 + i) };

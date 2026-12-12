@@ -394,6 +394,7 @@ export const ReasonixApp: React.FC = () => {
 
   // Switch agent
   const handleAgentSwitch = useCallback((appId: AppId) => {
+    if (useMessageStore.getState().isStreaming) return;
     // A disabled tab (none today) gets a soft "not yet" toast. Unmet
     // availability is reported separately via `isUnavailable` below.
     const meta = ALL_AGENTS.find((a) => a.id === appId);
@@ -854,7 +855,7 @@ export const ReasonixApp: React.FC = () => {
             <button className="chip chip--icon" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} title="切换主题">
               {themeMode === "dark" ? <Sun size={13} /> : <Moon size={13} />}
             </button>
-            <button className="chip chip--icon" onClick={newSession} title="新建会话">
+            <button className="chip chip--icon" onClick={newSession} disabled={state.running} title="新建会话">
               <SquarePen size={13} />
             </button>
           </div>
@@ -917,6 +918,7 @@ export const ReasonixApp: React.FC = () => {
         <footer className="footer">
           <Composer
             running={state.running}
+            stopping={state.stopping}
             cli={currentApp as AppId}
             isAvailable={!isUnavailable(currentApp as AppId)}
             modeSpec={getModeSpec(currentApp as AppId)}

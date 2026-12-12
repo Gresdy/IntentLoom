@@ -6,26 +6,27 @@ import { createRoot, type Root } from "react-dom/client";
 const invokeMock = vi.fn();
 vi.mock("@/lib/tauri", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 
-const streamChunkListeners: Array<(payload: unknown) => void> = [];
-const streamEndListeners: Array<(payload: unknown) => void> = [];
+const streamListeners = new Set<(payload: unknown) => void>();
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: (event: string, handler: (ev: { payload: unknown }) => void) => {
-    if (event === "ai-stream-chunk") {
-      streamChunkListeners.push((payload) => handler({ payload }));
-    } else if (event === "ai-stream-end") {
-      streamEndListeners.push((payload) => handler({ payload }));
-    }
-    return Promise.resolve(() => {});
+  listen: (event: string, handler: (event: { payload: unknown }) => void) => {
+    const listener = (payload: unknown) => handler({ payload });
+    if (event === "intentloom-chat-stream") streamListeners.add(listener);
+    return Promise.resolve(() => { streamListeners.delete(listener); });
   },
 }));
 
 import { useReasonixController } from "@/lib/reasonixAdapter";
 import { useMessageStore } from "@/stores/messageStore";
+import { useConversationStore } from "@/stores/conversationStore";
+import { useToastStore } from "@/lib/useToast";
 
 async function mountController(): Promise<{
   send: (text: string) => Promise<void>;
-  emitChunk: (raw: string) => void;
-  endStream: () => void;
+  emitChunk: (raw: string, turnId?: string) => void;
+  emitTurnEvent: (type: "started" | "finished", turnId?: string) => void;
+  cancel: () => void;
+  newSession: () => void;
+  turnId: () => string;
   unmount: () => void;
 }> {
   const host = document.createElement("div");
@@ -44,16 +45,14 @@ async function mountController(): Promise<{
     root.render(createElement(Capture));
   });
 
-  for (let i = 0; i < 50; i++) {
-    if (streamChunkListeners.length > 0 && streamEndListeners.length > 0) {
-      break;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 0));
+  function turnId(): string {
+    const call = invokeMock.mock.calls.filter(([command]) => command === "send_chat_message").pop();
+    if (!call) throw Error("No chat turn has been sent");
+    return call[1].turnId;
   }
-  if (streamChunkListeners.length === 0 || streamEndListeners.length === 0) {
-    throw new Error(
-      `listeners not registered (chunk=${streamChunkListeners.length}, end=${streamEndListeners.length})`,
-    );
+
+  function emit(payload: unknown) {
+    for (const receive of streamListeners) receive(payload);
   }
 
   return {
@@ -61,12 +60,11 @@ async function mountController(): Promise<{
       if (!captured) throw new Error("controller never captured");
       await captured.send(text);
     },
-    emitChunk: (raw: string) => {
-      for (const l of streamChunkListeners) l(raw);
-    },
-    endStream: () => {
-      for (const l of streamEndListeners) l("ok");
-    },
+    emitChunk: (line, id = turnId()) => emit({ type: "chunk", turnId: id, line }),
+    emitTurnEvent: (type, id = turnId()) => emit({ type, turnId: id }),
+    cancel: () => captured?.cancel(),
+    newSession: () => captured?.newSession(),
+    turnId,
     unmount: () => {
       act(() => {
         root.unmount();
@@ -92,8 +90,9 @@ describe("think-tag strip on streamed text (T9)", () => {
     localStorage.clear();
     invokeMock.mockReset();
     invokeMock.mockImplementation(async () => null);
-    streamChunkListeners.length = 0;
-    streamEndListeners.length = 0;
+    streamListeners.clear();
+    useConversationStore.setState({ conversations: [], currentConversationId: null });
+    useToastStore.setState({ toasts: [] });
     useMessageStore.setState({
       messages: [],
       isStreaming: false,
@@ -189,4 +188,76 @@ describe("think-tag strip on streamed text (T9)", () => {
     appendSpy.mockRestore();
     c.unmount();
   });
+  it("keeps a stopped request in flight until native exit and ignores its events on the next turn", async () => {
+    let rejectFirst: (error: Error) => void = () => {};
+    const firstCommand = new Promise<never>((_resolve, reject) => { rejectFirst = reject; });
+    let sends = 0;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "send_chat_message") return ++sends === 1 ? firstCommand : null;
+      if (command === "cancel_ai") return true;
+      return null;
+    });
+    const c = await mountController();
+    const first = c.send("first");
+    await Promise.resolve();
+    const firstId = c.turnId();
+
+    act(() => c.cancel());
+    expect(invokeMock.mock.calls.some(([command]) => command === "cancel_ai")).toBe(false);
+    act(() => c.emitTurnEvent("started", firstId));
+    expect(invokeMock).toHaveBeenCalledWith("cancel_ai", { sessionId: firstId });
+    act(() => c.newSession());
+    await c.send("too early");
+    expect(sends).toBe(1);
+    expect(useConversationStore.getState().conversations).toHaveLength(1);
+    act(() => c.emitChunk("partial response", firstId));
+    act(() => c.emitTurnEvent("finished", firstId));
+    expect(useMessageStore.getState().isStreaming).toBe(true);
+    rejectFirst(new Error("Agent received the stop signal"));
+    await first;
+    expect(useMessageStore.getState().isStreaming).toBe(false);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    await c.send("second");
+    expect(c.turnId()).not.toBe(firstId);
+    act(() => {
+      c.emitChunk("stale output", firstId);
+      c.emitTurnEvent("finished", firstId);
+      c.emitChunk("new output");
+      c.emitTurnEvent("finished");
+    });
+    const messages = useConversationStore.getState().getCurrentConversation()?.messages;
+    expect(messages?.map((message) => message.content)).toEqual([
+      "first", "partial response", "second", "new output",
+    ]);
+    expect(useMessageStore.getState().isStreaming).toBe(false);
+    c.unmount();
+  });
+
+  it("keeps the same event subscription after startup fails", async () => {
+    let commands = 0;
+    invokeMock.mockImplementation(async (command) => {
+      if (command === "send_chat_message" && ++commands === 1) throw Error("startup failed");
+      return null;
+    });
+    const failure = vi.spyOn(console, "error").mockImplementation(() => {});
+    const c = await mountController();
+    try {
+      await c.send("failed");
+      const failedId = c.turnId();
+      await c.send("retry");
+      act(() => {
+        c.emitChunk("obsolete", failedId);
+        c.emitChunk("recovered");
+        c.emitTurnEvent("finished");
+      });
+      const messages = useConversationStore.getState().getCurrentConversation()?.messages;
+      expect(messages?.[messages.length - 1].content).toBe("recovered");
+      expect(useMessageStore.getState().isStreaming).toBe(false);
+    } finally {
+      failure.mockRestore();
+      c.unmount();
+    }
+  });
+
 });
