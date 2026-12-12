@@ -68,7 +68,7 @@ export const DEFAULT_SLASH_COMMANDS: SlashCommand[] = [
 
   // ── AI runtime ──
   { name: "model", desc: "切换当前 CLI 的模型", icon: <Zap size={12} />, argHint: "<id>" },
-  { name: "memory", desc: "打开记忆面板（设置 → memory）", icon: <Lightbulb size={12} />, runOnPick: true },
+  { name: "memory", desc: "打开左侧记忆工作台", icon: <Lightbulb size={12} />, runOnPick: true },
   { name: "plan", desc: "切换模式 (normal / plan / yolo)", icon: <Hash size={12} /> },
   { name: "tasks", desc: "查看待办列表", icon: <ListChecks size={12} />, runOnPick: true },
   { name: "agent", desc: "切换 Agent (Claude / Codex / …)", icon: <Bot size={12} />, argHint: "<id>" },

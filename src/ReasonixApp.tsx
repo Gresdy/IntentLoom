@@ -5,7 +5,7 @@ import {
   FolderOpen, Zap, ShieldAlert,
   Activity, MessageCircle, RefreshCw, Loader2,
   LayoutGrid,
-  BookOpen,
+  BookOpen, Brain,
 } from "lucide-react";
 import { AGENT_TAB_ICON } from "@/components/Topbar/AgentTabIcon";
 import { useReasonixController } from "./lib/reasonixAdapter";
@@ -51,6 +51,7 @@ import {
 
 import { useMessageStore } from "./stores/messageStore";
 import { ProjectsPanel } from "./components/LeftPanel/ProjectsPanel";
+import { MemoryPanel } from "./components/LeftPanel/MemoryPanel";
 import { KnowledgeBasePanel } from "./components/LeftPanel/KnowledgeBasePanel";
 import { PanelLoader } from "./components/common/PanelLoader";
 
@@ -70,6 +71,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "automation", icon: <Zap size={18} />,          label: "自动化" },
   { key: "projects",   icon: <FolderOpen size={18} />,   label: "项目工作台" },
   { key: "knowledge",  icon: <BookOpen size={18} />,     label: "知识库" },
+  { key: "memory", icon: <Brain size={18} />, label: "记忆" },
 ];
 
 // 仅用于键盘快捷键 Ctrl+1..3 跳转的扁平顺序。
@@ -105,6 +107,7 @@ function isNavKey(value: string | null): value is NavKey {
     value === "automation" ||
     value === "projects" ||
     value === "knowledge" ||
+    value === "memory" ||
     value === "settings"
   );
 }
@@ -114,6 +117,7 @@ const PANEL_TITLES: Record<NavKey, string> = {
   automation: "自动化",
   projects: "项目工作台",
   knowledge: "知识库",
+  memory: "记忆",
   settings: "设置",
 };
 
@@ -567,6 +571,8 @@ export const ReasonixApp: React.FC = () => {
             />
           </Suspense>
         );
+      case "memory":
+        return <MemoryPanel />;
       case "knowledge":
         return (
           <Suspense fallback={<PanelLoader />}>
@@ -789,6 +795,7 @@ export const ReasonixApp: React.FC = () => {
                   {activeNav === "automation" && <Zap size={14} className="ilo-fg-accent" />}
                   {activeNav === "projects" && <FolderOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "knowledge" && <BookOpen size={14} className="ilo-fg-accent" />}
+                  {activeNav === "memory" && <Brain size={14} className="ilo-fg-accent" />}
                   {PANEL_TITLES[activeNav]}
                 </div>
               </header>
@@ -982,13 +989,9 @@ export const ReasonixApp: React.FC = () => {
                   addToast({ type: "success", message: "已切换到 " + nextModel.id });
                   return true;
                 }
-                case "memory": {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("view", "settings");
-                  next.set("tab", "expert");
-                  setSearchParams(next, { replace: false });
+                case "memory":
+                  handleNavClick("memory");
                   return true;
-                }
                 case "plan": {
                   const spec = getModeSpec(currentApp as AppId);
                   if (!spec) return false;
@@ -1168,4 +1171,4 @@ export const ReasonixApp: React.FC = () => {
 // 「知识库」内容走 SettingsDrawer 的 knowledge tab，但作为侧栏
 // 一级入口直接放在「项目管理」下面，点一下就跳到设置里的知识库面板，
 // 避免用户多绕一层齿轮。
-type NavKey = "chat" | "automation" | "projects" | "knowledge" | "settings";
+type NavKey = "chat" | "automation" | "projects" | "knowledge" | "memory" | "settings";

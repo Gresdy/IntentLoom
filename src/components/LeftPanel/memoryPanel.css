@@ -1,0 +1,40 @@
+.memory-panel {
+  display: grid;
+  grid-template-columns: minmax(190px, 1fr) minmax(0, 2fr);
+  min-height: min(520px, 100%);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elev);
+  overflow: hidden;
+}
+.memory-list { min-width: 0; border-inline-end: 1px solid var(--border); padding: 12px; }
+.memory-toolbar, .memory-actions { display: flex; align-items: center; gap: 8px; }
+.memory-toolbar label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.memory-panel input, .memory-panel textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.memory-panel button { display: inline-flex; align-items: center; gap: 5px; border-radius: 7px; padding: 7px 9px; white-space: nowrap; }
+.memory-toolbar button, .memory-actions button { border: 1px solid var(--border); }
+.memory-panel button:hover, .memory-list button[aria-pressed="true"] { background: var(--bg-soft); }
+.memory-panel button:focus-visible { outline: 2px solid var(--accent); }
+.memory-list ul { list-style: none; margin: 12px 0 0; padding: 0; }
+.memory-list li button { display: block; width: 100%; text-align: left; }
+.memory-list li strong, .memory-list li small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.memory-panel small, .memory-panel p { color: var(--fg-dim); }
+.memory-editor { min-width: 0; padding: 20px; }
+.memory-editor label { display: grid; gap: 6px; margin-bottom: 14px; }
+.memory-editor textarea { resize: vertical; min-height: 230px; }
+.memory-actions button[type="submit"]:enabled { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+.memory-actions button:disabled { opacity: .5; }
+.memory-empty { display: grid; place-content: center; justify-items: center; min-height: 180px; gap: 8px; padding: 20px; text-align: center; }
+.memory-empty svg { color: var(--accent); }
+@media (max-width: 760px) {
+  .memory-panel { grid-template-columns: minmax(0, 1fr); }
+  .memory-list { border-inline-end: 0; border-bottom: 1px solid var(--border); }
+}
