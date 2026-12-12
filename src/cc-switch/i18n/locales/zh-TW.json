@@ -2930,6 +2930,7 @@
     "nav": {
       "chat": "聊天",
       "automation": "自動化",
+      "automationUnavailable": "自動化功能尚未開放。",
       "projects": "專案工作台",
       "knowledge": "知識庫",
       "memory": "記憶",

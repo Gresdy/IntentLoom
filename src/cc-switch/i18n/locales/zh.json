@@ -2929,6 +2929,7 @@
     "nav": {
       "chat": "聊天",
       "automation": "自动化",
+      "automationUnavailable": "自动化功能暂未开放。",
       "projects": "项目工作台",
       "knowledge": "知识库",
       "memory": "记忆",

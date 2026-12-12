@@ -351,6 +351,10 @@ export const ReasonixApp: React.FC = () => {
   // Each call writes the URL, so deep links and back/forward stay correct.
   const handleNavClick = useCallback(
     (key: NavKey) => {
+      if (key === "automation") {
+        addToast({ type: "info", message: t("nav.automationUnavailable") });
+        return;
+      }
       const next = new URLSearchParams(searchParams);
       if (key !== "settings") {
         next.delete("projectView");
@@ -380,7 +384,7 @@ export const ReasonixApp: React.FC = () => {
       }
       setSearchParams(next, { replace: false });
     },
-    [searchParams, setSearchParams],
+    [addToast, searchParams, setSearchParams, t],
   );
 
   // Switch agent
@@ -580,9 +584,9 @@ export const ReasonixApp: React.FC = () => {
         return (
           <div className="panel-empty">
             <Zap size={20} className="ilo-fg-dim" />
-            <div>自动化</div>
+            <div>{t("nav.automation")}</div>
             <div style={{ fontSize: 12, color: "var(--fg-faint)" }}>
-              自动化面板待接入。
+              {t("nav.automationUnavailable")}
             </div>
           </div>
         );

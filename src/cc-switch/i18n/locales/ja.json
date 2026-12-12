@@ -2929,6 +2929,7 @@
     "nav": {
       "chat": "チャット",
       "automation": "自動化",
+      "automationUnavailable": "自動化機能はまだ利用できません。",
       "projects": "プロジェクト",
       "knowledge": "ナレッジベース",
       "memory": "メモリ",
