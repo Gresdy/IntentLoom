@@ -45,7 +45,7 @@ pub struct AiProcessRegistry {
 
 impl AiProcessRegistry {
     pub fn register(&self, session_id: &str, pid: u32) -> Result<(), String> {
-        let mut entries = self.inner.lock().expect("AiProcessRegistry mutex poisoned");
+        let mut entries = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         match entries.entry(session_id.to_owned()) {
             std::collections::hash_map::Entry::Vacant(entry) => {
                 entry.insert(pid);
@@ -58,7 +58,7 @@ impl AiProcessRegistry {
     pub fn unregister(&self, session_id: &str) -> Option<u32> {
         self.inner
             .lock()
-            .expect("AiProcessRegistry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(session_id)
     }
 
@@ -66,13 +66,13 @@ impl AiProcessRegistry {
     fn lookup(&self, session_id: &str) -> Option<u32> {
         self.inner
             .lock()
-            .expect("AiProcessRegistry mutex poisoned")
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(session_id)
             .copied()
     }
 
     fn stop(&self, session_id: &str) -> Result<bool, String> {
-        let entries = self.inner.lock().expect("AiProcessRegistry mutex poisoned");
+        let entries = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(&pid) = entries.get(session_id) else { return Ok(false) };
         if !kill_process(pid) {
             return Err(format!("Failed to stop Agent process group {pid}"));

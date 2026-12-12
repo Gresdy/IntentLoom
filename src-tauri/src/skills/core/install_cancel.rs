@@ -22,14 +22,14 @@ impl InstallCancelRegistry {
         let token = Arc::new(AtomicBool::new(false));
         self.tokens
             .lock()
-            .unwrap()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(key.to_string(), token.clone());
         token
     }
 
     /// Signal cancellation for the given operation.
     pub fn cancel(&self, key: &str) -> bool {
-        if let Some(token) = self.tokens.lock().unwrap().get(key) {
+        if let Some(token) = self.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key) {
             token.store(true, Ordering::SeqCst);
             true
         } else {
@@ -39,7 +39,7 @@ impl InstallCancelRegistry {
 
     /// Remove a completed/cancelled operation from the registry.
     pub fn remove(&self, key: &str) {
-        self.tokens.lock().unwrap().remove(key);
+        self.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(key);
     }
 }
 
@@ -99,4 +99,20 @@ mod tests {
         // Old token is no longer tracked (but its Arc still exists)
         assert!(!old.load(Ordering::SeqCst));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn cancellation_still_works_after_a_registry_lock_is_poisoned() {
+    let registry = InstallCancelRegistry::new();
+    assert!(std::panic::catch_unwind(|| {
+        let _guard = registry.tokens.lock().unwrap();
+        panic!("simulate a panic while registering an install");
+    }).is_err());
+
+    let token = registry.register("skill");
+    assert!(registry.cancel("skill"));
+    assert!(token.load(Ordering::SeqCst));
+    registry.remove("skill");
+    assert!(!registry.cancel("skill"));
 }

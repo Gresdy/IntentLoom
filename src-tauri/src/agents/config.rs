@@ -87,7 +87,7 @@ impl AgentConfigStore {
     /// Snapshot the config for one adapter, or an empty default
     /// if the user has never set one up. Cheap; clones.
     pub fn get(&self, id: &str) -> AgentConfig {
-        let guard = self.inner.lock().expect("agent config mutex poisoned");
+        let guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.get(id).cloned().unwrap_or_default()
     }
 
@@ -96,7 +96,7 @@ impl AgentConfigStore {
     /// caller can update its UI state without a second round-trip.
     pub fn set(&self, id: impl Into<String>, config: AgentConfig) -> AgentConfig {
         let id = id.into();
-        let mut guard = self.inner.lock().expect("agent config mutex poisoned");
+        let mut guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if config.cli_path.is_none() && config.env.is_empty() {
             // Treat "all defaults" as a deletion so the on-disk
             // file doesn't accumulate empty entries over time.
@@ -120,7 +120,7 @@ impl AgentConfigStore {
     /// Wipe a single adapter's overrides. Convenient for the
     /// "reset to defaults" button on the settings card.
     pub fn clear(&self, id: &str) {
-        let mut guard = self.inner.lock().expect("agent config mutex poisoned");
+        let mut guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.remove(id);
         let snapshot = guard.clone();
         drop(guard);
@@ -132,7 +132,7 @@ impl AgentConfigStore {
     /// All configured adapter ids, in stable order. Used by the
     /// panel to decide which entries need a "reset" affordance.
     pub fn configured_ids(&self) -> Vec<String> {
-        let guard = self.inner.lock().expect("agent config mutex poisoned");
+        let guard = self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.keys().cloned().collect()
     }
 }
