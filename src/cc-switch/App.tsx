@@ -1179,7 +1179,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
               <div className="flex items-center gap-2">
                 <div className="relative inline-flex items-center">
                   {embedded ? (
-                    <span className="text-sm font-semibold">IntentLoom</span>
+                    <span className="text-sm font-semibold">{t("provider.workspaceTitle", { defaultValue: "Models & Providers" })}</span>
                   ) : <a
                     href="https://ccswitch.io"
                     target="_blank"

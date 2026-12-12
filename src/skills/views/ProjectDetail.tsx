@@ -152,8 +152,9 @@ function getGroupStatus(variants: ProjectSkill[]): ProjectSkill["sync_status"] {
   return "project_only";
 }
 
-export function ProjectDetail() {
-  const { id } = useParams<{ id: string }>();
+export function ProjectDetail({ projectId, onExit }: { projectId?: string; onExit?: () => void } = {}) {
+  const { id: routeId } = useParams<{ id: string }>();
+  const id = projectId ?? routeId;
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { projects, presets, managedSkills, refreshManagedSkills, refreshPresets, refreshProjects } = useApp();
@@ -240,7 +241,8 @@ export function ProjectDetail() {
 
   useEffect(() => {
     if (!project && !loading) {
-      navigate("/");
+      if (onExit) onExit();
+      else navigate("/");
     }
   }, [project, loading, navigate]);
 

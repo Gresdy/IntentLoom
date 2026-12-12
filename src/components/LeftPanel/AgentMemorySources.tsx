@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FileText, MessageSquare, Plus, RefreshCw, Search } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { sessionsApi } from "@cc-switch/lib/api/sessions";
+import { MemoryAgentSelect } from "./MemoryAgentSelect";
 import type { SessionMessage } from "@cc-switch/types";
 
 export const MEMORY_CATEGORIES = {
@@ -123,10 +124,7 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
       </div>
       <div className="memory-source-filters">
         <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
-        <select aria-label="筛选 Agent" value={agent} onChange={(event) => { setAgent(event.target.value); setPage(1); }}>
-          <option value="">全部 Agent</option>
-          {Object.entries(agentNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-        </select>
+        <MemoryAgentSelect value={agent} onChange={(value) => { setAgent(value); setPage(1); }} agents={agentNames} />
       </div>
       {items.value && <p className="memory-list-count">{filtered.length} {kind === "files" ? "个文件" : "条会话"}</p>}
       {items.error ? <p role="alert">{items.error}</p> : !items.value ? <p role="status">正在读取本机来源…</p> :

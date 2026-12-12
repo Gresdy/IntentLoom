@@ -98,6 +98,7 @@
     "windowClose": "ウィンドウを閉じる"
   },
   "provider": {
+    "workspaceTitle": "モデルとプロバイダー",
     "connectivityCheck": "接続チェック",
     "tabProvider": "プロバイダー",
     "tabUniversal": "統一プロバイダー",

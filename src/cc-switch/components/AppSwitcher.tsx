@@ -77,6 +77,9 @@ export function AppSwitcher({
             key={app}
             type="button"
             onClick={() => handleSwitch(app)}
+            aria-label={appDisplayName[app]}
+            aria-pressed={isActive}
+            title={appDisplayName[app]}
             className={cn(
               "group inline-flex items-center px-3 h-8 rounded-md text-sm font-medium transition-all duration-200",
               isActive
@@ -115,7 +118,7 @@ export function AppSwitcher({
             <span
               className={cn(
                 "transition-all duration-200 whitespace-nowrap overflow-hidden",
-                compact
+                compact && !isActive
                   ? "max-w-0 opacity-0 ml-0"
                   : "max-w-[120px] opacity-100 ml-2",
               )}

@@ -98,6 +98,7 @@
     "windowClose": "关闭窗口"
   },
   "provider": {
+    "workspaceTitle": "模型与供应商",
     "connectivityCheck": "检测连通",
     "tabProvider": "供应商",
     "tabUniversal": "统一供应商",

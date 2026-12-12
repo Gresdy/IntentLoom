@@ -98,6 +98,7 @@
     "windowClose": "關閉視窗"
   },
   "provider": {
+    "workspaceTitle": "模型與供應商",
     "connectivityCheck": "檢測連通",
     "tabProvider": "供應商",
     "tabUniversal": "通用供應商",

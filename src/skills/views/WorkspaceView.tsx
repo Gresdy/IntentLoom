@@ -209,8 +209,13 @@ function getLocalStatusMeta(t: (key: string) => string, status: ProjectSkill["sy
   }
 }
 
-export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
-  const { agentKey } = useParams<{ agentKey?: string }>();
+export function WorkspaceView({ config, selectedAgent, onSelectAgent }: {
+  config: WorkspaceConfig;
+  selectedAgent?: string;
+  onSelectAgent?: (agentKey: string) => void;
+}) {
+  const { agentKey: routeAgent } = useParams<{ agentKey?: string }>();
+  const agentKey = onSelectAgent ? selectedAgent : routeAgent;
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { tools, managedSkills, presets, refreshManagedSkills, refreshTools } = useApp();
@@ -685,7 +690,7 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
             return (
               <button
                 key={tool.key}
-                onClick={() => navigate(`${config.basePath}/${tool.key}`)}
+                onClick={() => onSelectAgent ? onSelectAgent(tool.key) : navigate(`${config.basePath}/${tool.key}`)}
                 className="app-panel group flex items-center gap-3 p-3.5 text-left transition-all hover:border-border hover:bg-surface-hover"
               >
                 <AgentIcon

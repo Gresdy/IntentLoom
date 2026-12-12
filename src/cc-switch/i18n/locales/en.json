@@ -98,6 +98,7 @@
     "windowClose": "Close window"
   },
   "provider": {
+    "workspaceTitle": "Models & Providers",
     "connectivityCheck": "Connectivity check",
     "tabProvider": "Provider",
     "tabUniversal": "Universal",

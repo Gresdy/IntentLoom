@@ -159,3 +159,43 @@
   .memory-panel { grid-template-columns: minmax(0, 1fr); }
   .memory-list { max-height: 40vh; border-inline-end: 0; border-bottom: 1px solid var(--border); }
 }
+
+.memory-panel .memory-agent-trigger {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 38px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--fg);
+}
+.memory-panel .memory-agent-trigger[data-state="open"] { border-color: var(--accent); }
+.memory-agent-menu {
+  z-index: 130;
+  width: var(--radix-select-trigger-width);
+  max-height: var(--radix-select-content-available-height);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--fg);
+  background: var(--bg-elev);
+  box-shadow: 0 12px 28px color-mix(in srgb, #000 26%, transparent);
+}
+.memory-agent-options { padding: 5px; }
+.memory-agent-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 35px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  outline: 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+.memory-agent-option[data-highlighted] { background: var(--bg-soft); }
+.memory-agent-option[data-state="checked"] { background: color-mix(in srgb, var(--accent) 13%, var(--bg-elev)); color: var(--accent); }
+.memory-agent-label { display: inline-flex; align-items: center; gap: 8px; }
+.memory-agent-label svg, .memory-agent-check { flex: none; }
