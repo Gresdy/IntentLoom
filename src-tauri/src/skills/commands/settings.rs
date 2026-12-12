@@ -337,7 +337,11 @@ pub async fn get_recent_log_excerpt(app: tauri::AppHandle) -> Result<LogExcerpt,
     let log_path = log_dir.join(format!("{app_name}.log"));
 
     tauri::async_runtime::spawn_blocking(move || {
-        let raw = std::fs::read_to_string(&log_path).unwrap_or_default();
+        let raw = match std::fs::read_to_string(&log_path) {
+            Ok(content) => content,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(AppError::io(error)),
+        };
         let display_path = log_sanitize::sanitize(&log_path.to_string_lossy());
 
         if raw.is_empty() {
@@ -358,7 +362,10 @@ pub async fn get_recent_log_excerpt(app: tauri::AppHandle) -> Result<LogExcerpt,
             .iter()
             .enumerate()
             .filter_map(|(i, line)| {
-                if line.contains(" ERROR ") || line.contains(" WARN ") {
+                if [" ERROR ", " WARN ", "][ERROR]", "][WARN]"]
+                    .iter()
+                    .any(|level| line.contains(level))
+                {
                     Some(i)
                 } else {
                     None

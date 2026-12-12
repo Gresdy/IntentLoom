@@ -42,11 +42,11 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
   contentClassName,
 }) => {
   React.useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = "hidden";
-    }
+    if (!isOpen) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previousOverflow;
     };
   }, [isOpen]);
 
@@ -71,7 +71,7 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
           return; // 让输入框自己处理 ESC（比如清空、失焦等）
         }
 
-        event.stopPropagation(); // 阻止事件继续冒泡到 window，避免触发 App.tsx 的全局监听
+        event.preventDefault();
         onCloseRef.current();
       }
     };
@@ -91,8 +91,15 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-[60] flex flex-col"
-          style={{ backgroundColor: "hsl(var(--background))" }}
+          data-provider-fullscreen
+          role="dialog"
+          aria-label={title}
+          aria-modal="true"
+          className="fixed inset-0 z-[100] flex flex-col"
+          style={{
+            backgroundColor: "var(--bg-elev, hsl(var(--background)))",
+            color: "var(--fg, hsl(var(--foreground)))",
+          }}
         >
           {/* Drag region - match App.tsx. Linux 上 DRAG_BAR_HEIGHT=0，
               直接跳过整个元素；macOS 保留 28px 拖拽占位。 */}
@@ -115,7 +122,7 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
             style={
               {
                 ...DRAG_REGION_STYLE,
-                backgroundColor: "hsl(var(--background))",
+                backgroundColor: "var(--bg-elev, hsl(var(--background)))",
                 height: HEADER_HEIGHT,
               } as React.CSSProperties
             }
@@ -152,7 +159,10 @@ export const FullScreenPanel: React.FC<FullScreenPanelProps> = ({
           {footer && (
             <div
               className="flex-shrink-0 py-4 border-t border-border-default"
-              style={{ backgroundColor: "hsl(var(--background))" }}
+              style={{
+            backgroundColor: "var(--bg-elev, hsl(var(--background)))",
+            color: "var(--fg, hsl(var(--foreground)))",
+          }}
             >
               <div className="px-6 flex items-center justify-end gap-3">
                 {footer}

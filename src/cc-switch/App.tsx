@@ -918,10 +918,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
           );
         case "mcp":
           return (
-            <UnifiedMcpPanel
-              ref={mcpPanelRef}
-              onOpenChange={() => setCurrentView("providers")}
-            />
+            <UnifiedMcpPanel ref={mcpPanelRef} />
           );
         case "agents":
           return (

@@ -7046,3 +7046,15 @@ body {
   outline: none;
   border-color: var(--accent, #6366f1);
 }
+
+.logs-excerpt {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  color: var(--fg);
+  font: 12px/1.65 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

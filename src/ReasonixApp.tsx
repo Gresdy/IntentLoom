@@ -526,6 +526,7 @@ export const ReasonixApp: React.FC = () => {
           handleNavClick(target.key);
         }
       } else if (e.key === "Escape") {
+        if (document.querySelector("[data-provider-fullscreen]")) return;
         if (cmdPaletteOpen) {
           setCmdPaletteOpen(false);
         } else if (settingsOpen) {

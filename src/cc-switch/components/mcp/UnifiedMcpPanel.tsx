@@ -22,19 +22,12 @@ import { AppCountBar } from "@cc-switch/components/common/AppCountBar";
 import { AppToggleGroup } from "@cc-switch/components/common/AppToggleGroup";
 import { ListItemRow } from "@cc-switch/components/common/ListItemRow";
 
-interface UnifiedMcpPanelProps {
-  onOpenChange: (open: boolean) => void;
-}
-
 export interface UnifiedMcpPanelHandle {
   openAdd: () => void;
   openImport: () => void;
 }
 
-const UnifiedMcpPanel = React.forwardRef<
-  UnifiedMcpPanelHandle,
-  UnifiedMcpPanelProps
->(({ onOpenChange: _onOpenChange }, ref) => {
+const UnifiedMcpPanel = React.forwardRef<UnifiedMcpPanelHandle>((_props, ref) => {
   const { t } = useTranslation();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -45,7 +38,7 @@ const UnifiedMcpPanel = React.forwardRef<
     onConfirm: () => void;
   } | null>(null);
 
-  const { data: serversMap, isLoading } = useAllMcpServers();
+  const { data: serversMap, isLoading, isError, refetch } = useAllMcpServers();
   const toggleAppMutation = useToggleMcpApp();
   const deleteServerMutation = useDeleteMcpServer();
   const importMutation = useImportMcpFromApps();
@@ -151,6 +144,11 @@ const UnifiedMcpPanel = React.forwardRef<
         {isLoading ? (
           <div className="text-center py-12 text-muted-foreground">
             {t("mcp.loading")}
+          </div>
+        ) : isError && !serversMap ? (
+          <div className="text-center py-12 text-muted-foreground" role="alert">
+            <p className="mb-3">{t("mcp.loadError", { defaultValue: "无法读取 MCP 配置" })}</p>
+            <Button variant="outline" onClick={() => void refetch()}>{t("common.retry", { defaultValue: "重试" })}</Button>
           </div>
         ) : serverEntries.length === 0 ? (
           <div className="text-center py-12">
