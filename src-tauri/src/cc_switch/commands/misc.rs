@@ -3081,6 +3081,27 @@ fn launch_macos_warp(script_file: &std::path::Path) -> Result<(), String> {
 }
 
 /// Linux: 根据用户首选终端启动
+#[cfg(any(target_os = "linux", test))]
+fn reap_terminal_child(mut child: std::process::Child) -> std::thread::JoinHandle<bool> {
+    std::thread::spawn(move || match child.wait() {
+        Ok(_) => true,
+        Err(error) => {
+            log::warn!("Failed to reap terminal process: {error}");
+            false
+        }
+    })
+}
+
+#[cfg(all(unix, test))]
+#[test]
+fn terminal_child_is_reaped_after_exiting() {
+    let child = std::process::Command::new("/bin/sh")
+        .args(["-c", "exit 7"])
+        .spawn()
+        .unwrap();
+    assert!(reap_terminal_child(child).join().unwrap());
+}
+
 #[cfg(target_os = "linux")]
 fn launch_linux_terminal(config_file: &std::path::Path, cwd: Option<&Path>) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
@@ -3172,7 +3193,10 @@ echo "{config_path}"
                 .spawn();
 
             match result {
-                Ok(_) => return Ok(()),
+                Ok(child) => {
+                    reap_terminal_child(child);
+                    return Ok(());
+                }
                 Err(e) => {
                     last_error = format!("执行 {} 失败: {}", terminal, e);
                 }
@@ -3441,7 +3465,10 @@ read -r _
                     .arg(script_file.to_string_lossy().as_ref())
                     .spawn();
                 match spawn_result {
-                    Ok(_) => return Ok(()),
+                    Ok(child) => {
+                        reap_terminal_child(child);
+                        return Ok(());
+                    }
                     Err(e) => {
                         last_error = format!("执行 {} 失败: {}", terminal, e);
                     }
