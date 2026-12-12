@@ -1,5 +1,5 @@
 use crate::db::get_connection;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::command;
@@ -156,98 +156,33 @@ pub async fn update_expert(
     sort_order: Option<i32>,
 ) -> Result<Expert, String> {
     tauri::async_runtime::spawn_blocking(move || {
-    let conn = get_connection();
-    let exists: Option<String> = conn
-            .query_row("SELECT id FROM experts WHERE id = ?1", params![id], |r| {
-                r.get(0)
-            })
-        .optional()
-        .map_err(|e| e.to_string())?;
-    if exists.is_none() {
-        return Err(format!("Expert not found: {id}"));
-    }
-
-    if let Some(v) = &name {
-        conn.execute("UPDATE experts SET name = ?1 WHERE id = ?2", params![v, id])
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &description {
-        conn.execute(
-            "UPDATE experts SET description = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &system_prompt {
-        conn.execute(
-            "UPDATE experts SET system_prompt = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &color {
-            conn.execute(
-                "UPDATE experts SET color = ?1 WHERE id = ?2",
-                params![v, id],
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &avatar {
-            conn.execute(
-                "UPDATE experts SET avatar = ?1 WHERE id = ?2",
-                params![v, id],
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &model {
-            conn.execute(
-                "UPDATE experts SET model = ?1 WHERE id = ?2",
-                params![v, id],
-            )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &skills {
-        let json = serde_json::to_string(v).unwrap_or_default();
-        conn.execute(
-            "UPDATE experts SET skills = ?1 WHERE id = ?2",
-            params![json, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &mcp_servers {
-        let json = serde_json::to_string(v).unwrap_or_default();
-        conn.execute(
-            "UPDATE experts SET mcp_servers = ?1 WHERE id = ?2",
-            params![json, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = &knowledge_base {
-        let json = serde_json::to_string(v).unwrap_or_default();
-        conn.execute(
-            "UPDATE experts SET knowledge_base = ?1 WHERE id = ?2",
-            params![json, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = is_active {
-        conn.execute(
-            "UPDATE experts SET is_active = ?1 WHERE id = ?2",
-            params![if v { 1 } else { 0 }, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = sort_order {
-        conn.execute(
-            "UPDATE experts SET sort_order = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-        .map_err(|e| e.to_string())?;
-    }
-        fetch_expert_with_conn(&conn, &id)
+        let encode = |value: Option<Vec<String>>| {
+            value.map(|list| serde_json::to_string(&list))
+                .transpose().map_err(|error| error.to_string())
+        };
+        let mut conn = get_connection();
+        let tx = conn.transaction().map_err(|error| error.to_string())?;
+        let changed = tx.execute(
+            "UPDATE experts SET
+                name = COALESCE(?2, name), description = COALESCE(?3, description),
+                avatar = COALESCE(?4, avatar), system_prompt = COALESCE(?5, system_prompt),
+                skills = COALESCE(?6, skills), mcp_servers = COALESCE(?7, mcp_servers),
+                model = COALESCE(?8, model), knowledge_base = COALESCE(?9, knowledge_base),
+                color = COALESCE(?10, color), is_active = COALESCE(?11, is_active),
+                sort_order = COALESCE(?12, sort_order)
+             WHERE id = ?1",
+            params![id, name, description, avatar, system_prompt, encode(skills)?,
+                encode(mcp_servers)?, model, encode(knowledge_base)?, color, is_active, sort_order],
+        ).map_err(|error| error.to_string())?;
+        if changed == 0 {
+            return Err(format!("Expert not found: {id}"));
+        }
+        let expert = fetch_expert_with_conn(&tx, &id)?;
+        tx.commit().map_err(|error| error.to_string())?;
+        Ok(expert)
     })
     .await
-    .map_err(|e| format!("join error: {e}"))?
+    .map_err(|error| format!("join error: {error}"))?
 }
 
 #[command]
