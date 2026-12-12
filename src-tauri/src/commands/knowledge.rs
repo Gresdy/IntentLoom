@@ -2,7 +2,7 @@
 // 本地 RAG 最小闭环：KB CRUD + 文档解析/切片/嵌入 + 检索 + 问答 prompt 构造。
 
 use crate::db::get_connection;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::command;
@@ -231,92 +231,26 @@ pub async fn update_knowledge_base(
     chunk_overlap: Option<i32>,
     top_k: Option<i32>,
 ) -> Result<KnowledgeBase, String> {
-    let conn = get_connection();
-    let exists: Option<String> = conn
-        .query_row(
-            "SELECT id FROM knowledge_bases WHERE id = ?1",
-            params![id],
-            |r| r.get(0),
-        )
-        .optional()
-        .map_err(|e| e.to_string())?;
-    if exists.is_none() {
+    let api_key = api_key.as_deref().map(crate::db::encrypt_secret).transpose()?;
+    let mut conn = get_connection();
+    let tx = conn.transaction().map_err(|error| error.to_string())?;
+    let changed = tx.execute(
+        "UPDATE knowledge_bases SET
+            name = COALESCE(?2, name), description = COALESCE(?3, description),
+            provider = COALESCE(?4, provider), api_base = COALESCE(?5, api_base),
+            api_key = COALESCE(?6, api_key), embed_model = COALESCE(?7, embed_model),
+            chunk_size = COALESCE(?8, chunk_size), chunk_overlap = COALESCE(?9, chunk_overlap),
+            top_k = COALESCE(?10, top_k), updated_at = datetime('now')
+         WHERE id = ?1",
+        params![id, name, description, provider, api_base, api_key, embed_model,
+            chunk_size, chunk_overlap, top_k],
+    ).map_err(|error| error.to_string())?;
+    if changed == 0 {
         return Err(format!("KnowledgeBase not found: {id}"));
     }
-    let touch = || -> Result<(), String> {
-        conn.execute(
-            "UPDATE knowledge_bases SET updated_at = datetime('now') WHERE id = ?1",
-            params![id],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
-    };
-    if let Some(v) = name {
-        conn.execute(
-            "UPDATE knowledge_bases SET name = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = description {
-        conn.execute(
-            "UPDATE knowledge_bases SET description = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = provider {
-        conn.execute(
-            "UPDATE knowledge_bases SET provider = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = api_base {
-        conn.execute(
-            "UPDATE knowledge_bases SET api_base = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = api_key {
-        let encrypted = crate::db::encrypt_secret(&v)?;
-        conn.execute(
-            "UPDATE knowledge_bases SET api_key = ?1 WHERE id = ?2",
-            params![encrypted, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = embed_model {
-        conn.execute(
-            "UPDATE knowledge_bases SET embed_model = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = chunk_size {
-        conn.execute(
-            "UPDATE knowledge_bases SET chunk_size = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = chunk_overlap {
-        conn.execute(
-            "UPDATE knowledge_bases SET chunk_overlap = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = top_k {
-        conn.execute(
-            "UPDATE knowledge_bases SET top_k = ?1 WHERE id = ?2",
-            params![v, id],
-        )
-            .map_err(|e| e.to_string())?;
-    }
-    touch()?;
-    fetch_kb_with_conn(&conn, &id)
+    let kb = fetch_kb_with_conn(&tx, &id)?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(kb)
 }
 
 #[command]
