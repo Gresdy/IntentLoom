@@ -5,7 +5,7 @@ use aes_gcm::{
     Aes256Gcm, Key, Nonce,
 };
 use anyhow::{Context, Result};
-use std::path::Path;
+use std::{io::Write, path::Path};
 
 pub const ENC_PREFIX: &str = "enc:v1:";
 
@@ -15,37 +15,41 @@ pub const ENC_PREFIX: &str = "enc:v1:";
 /// silently regenerating — regenerating would make all previously encrypted
 /// values permanently undecryptable.
 pub fn load_or_create_key(path: &Path) -> Result<[u8; 32]> {
-    if path.exists() {
-        let bytes = std::fs::read(path).context("Failed to read secret key file")?;
-        anyhow::ensure!(
-            bytes.len() == 32,
-            "Secret key file '{}' is corrupted ({} bytes, expected 32). \
-             Delete it manually to regenerate, but note that existing encrypted values will be lost.",
-            path.display(),
-            bytes.len()
-        );
-        let mut key = [0u8; 32];
-        key.copy_from_slice(&bytes);
-        return Ok(key);
+    match std::fs::read(path) {
+        Ok(bytes) => return decode_key(path, &bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error).context("Failed to read secret key file"),
     }
 
     let mut key = [0u8; 32];
     use rand::RngCore;
     rand::thread_rng().fill_bytes(&mut key);
-    std::fs::write(path, key).context("Failed to write secret key file")?;
-    set_owner_readonly(path);
-    Ok(key)
+
+    let parent = path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    // NamedTempFile creates owner-only files on Unix and removes unpersisted files.
+    let mut pending = tempfile::NamedTempFile::new_in(parent)
+        .context("Failed to create temporary secret key file")?;
+    pending.write_all(&key).context("Failed to write secret key file")?;
+    pending.as_file().sync_all().context("Failed to sync secret key file")?;
+    match pending.persist_noclobber(path) {
+        Ok(_) => Ok(key),
+        Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
+            let bytes = std::fs::read(path).context("Failed to read secret key file")?;
+            decode_key(path, &bytes)
+        }
+        Err(error) => Err(error.error).context("Failed to save secret key file"),
+    }
 }
 
-/// On Unix, restrict the key file to owner-only access (0600).
-#[cfg(unix)]
-fn set_owner_readonly(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+fn decode_key(path: &Path, bytes: &[u8]) -> Result<[u8; 32]> {
+    bytes.try_into().map_err(|_| anyhow::anyhow!(
+        "Secret key file '{}' is corrupted ({} bytes, expected 32). Restore the original key from a backup.",
+        path.display(),
+        bytes.len()
+    ))
 }
-
-#[cfg(not(unix))]
-fn set_owner_readonly(_path: &Path) {}
 
 /// Encrypt `plaintext` with AES-256-GCM and return an `enc:v1:<hex>` string.
 pub fn encrypt(key: &[u8; 32], plaintext: &str) -> Result<String> {
@@ -135,6 +139,23 @@ mod tests {
         assert!(is_encrypted("enc:v1:deadbeef"));
         assert!(!is_encrypted("https://user:pass@host"));
         assert!(!is_encrypted(""));
+    }
+
+    #[test]
+    fn concurrent_creators_use_the_same_key() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("secret.key");
+        let barrier = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let creators: Vec<_> = (0..4).map(|_| scope.spawn(|| {
+                barrier.wait();
+                load_or_create_key(&path).unwrap()
+            })).collect();
+            let keys: Vec<_> = creators.into_iter().map(|creator| creator.join().unwrap()).collect();
+            let stored = load_or_create_key(&path).unwrap();
+            assert!(keys.iter().all(|key| *key == stored));
+        });
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     }
 
     #[test]
