@@ -6,6 +6,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::command;
+use tauri_plugin_dialog::DialogExt;
 use uuid::Uuid;
 
 // ── 类型 ────────────────────────────────────────────────────────────────
@@ -564,8 +565,52 @@ fn mark_failed_doc_id(doc_id: &str, err: &str) -> Result<(), String> {
 
 // ── 文档入库（解析 → 切片 → 嵌入 → 写库） ───────────────────────────────
 
+// The renderer can initiate the picker but cannot supply filesystem paths for ingestion.
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum DocumentImportOutcome {
+    Imported { result: IngestDocumentResult },
+    Failed { message: String },
+}
+
 #[command]
-pub async fn ingest_kb_document(
+pub async fn import_kb_documents(
+    app: tauri::AppHandle,
+    kb_id: String,
+) -> Result<Vec<DocumentImportOutcome>, String> {
+    let (send, receive) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .file()
+        .set_title("导入知识库文档")
+        .add_filter("知识库文档", &["md", "markdown", "txt", "pdf", "html", "htm", "docx"])
+        .pick_files(move |selected| {
+            let _ = send.send(selected);
+        });
+    let paths = receive.await.map_err(|error| error.to_string())?.unwrap_or_default();
+    let mut results = Vec::with_capacity(paths.len());
+    for path in paths {
+        let outcome = match path.into_path() {
+            Ok(path) => {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+                let Some(source_path) = path.to_str() else {
+                    results.push(DocumentImportOutcome::Failed {
+                        message: format!("{name} · File path is not valid UTF-8"),
+                    });
+                    continue;
+                };
+                match ingest_kb_document(kb_id.clone(), source_path.to_owned()).await {
+                    Ok(result) => DocumentImportOutcome::Imported { result },
+                    Err(error) => DocumentImportOutcome::Failed { message: format!("{name} · {error}") },
+                }
+            }
+            Err(error) => DocumentImportOutcome::Failed { message: error.to_string() },
+        };
+        results.push(outcome);
+    }
+    Ok(results)
+}
+
+async fn ingest_kb_document(
     kb_id: String,
     source_path: String,
 ) -> Result<IngestDocumentResult, String> {

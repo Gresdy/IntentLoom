@@ -25,13 +25,17 @@ interface AskHistoryEntry {
   createdAt: number;
 }
 
+type DocumentImportOutcome =
+  | { status: "imported"; result: KbIngestResult }
+  | { status: "failed"; message: string };
+
 interface KnowledgeBaseState {
   bases: KnowledgeBase[];
   activeKbId: string | null;
   documentsByKb: Record<string, KbDocument[]>;
   loadingBases: boolean;
   loadingDocs: boolean;
-  ingestingDocId: string | null;
+  importingKbId: string | null;
   searching: boolean;
   asking: boolean;
   lastResult: {
@@ -73,7 +77,7 @@ interface KnowledgeBaseState {
   deleteBase: (id: string) => Promise<void>;
 
   loadDocuments: (kbId: string) => Promise<KbDocument[]>;
-  ingestDocument: (kbId: string, sourcePath: string) => Promise<KbIngestResult>;
+  importDocuments: (kbId: string) => Promise<DocumentImportOutcome[]>;
   deleteDocument: (docId: string) => Promise<void>;
 
   search: (kbId: string, query: string, topK?: number) => Promise<KbCitation[]>;
@@ -91,7 +95,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   documentsByKb: {},
   loadingBases: false,
   loadingDocs: false,
-  ingestingDocId: null,
+  importingKbId: null,
   searching: false,
   asking: false,
   lastResult: null,
@@ -157,21 +161,18 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
     }
   },
 
-  ingestDocument: async (kbId, sourcePath) => {
-    set({ ingestingDocId: `${kbId}::${sourcePath}`, error: null });
+  importDocuments: async (kbId) => {
+    if (get().importingKbId !== null) return [];
+    set({ importingKbId: kbId, error: null });
     try {
-      const result = await invoke<KbIngestResult>("ingest_kb_document", {
-        kbId,
-        sourcePath,
-      });
-      // 刷新文档列表 + KB 计数
-      await get().loadDocuments(kbId);
-      await get().loadBases();
-      set({ ingestingDocId: null });
-      return result;
-    } catch (e) {
-      set({ error: String(e), ingestingDocId: null });
-      throw e;
+      const outcomes = await invoke<DocumentImportOutcome[]>("import_kb_documents", { kbId });
+      if (outcomes.length > 0) {
+        await get().loadDocuments(kbId);
+        await get().loadBases();
+      }
+      return outcomes;
+    } finally {
+      set({ importingKbId: null });
     }
   },
 

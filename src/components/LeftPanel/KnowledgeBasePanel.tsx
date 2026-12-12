@@ -1,5 +1,4 @@
 import { useEffect, useState, useMemo } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   Plus,
   Trash2,
@@ -41,7 +40,7 @@ export function KnowledgeBasePanel() {
     documentsByKb,
     loadingBases,
     loadingDocs,
-    ingestingDocId,
+    importingKbId,
     searching,
     asking,
     lastResult,
@@ -53,7 +52,7 @@ export function KnowledgeBasePanel() {
     updateBase,
     deleteBase,
     loadDocuments,
-    ingestDocument,
+    importDocuments,
     deleteDocument,
     ask,
     search,
@@ -126,27 +125,19 @@ export function KnowledgeBasePanel() {
 
   const handleImportDoc = async () => {
     if (!activeKb) return;
-    const selected = await openDialog({
-      multiple: true,
-      filters: [
-        {
-          name: "知识库文档",
-          extensions: ["md", "markdown", "txt", "pdf", "html", "htm", "docx"],
-        },
-      ],
-    });
-    if (!selected) return;
-    const paths = Array.isArray(selected) ? selected : [selected];
-    for (const p of paths) {
-      try {
-        const result = await ingestDocument(activeKb.id, p);
-        addToast({
-          type: "success",
-          message: `已入库 ${result.document.name}（${result.chunkCount} 个切片）`,
-        });
-      } catch (e) {
-        addToast({ type: "error", message: `入库失败：${e}` });
+    try {
+      const outcomes = await importDocuments(activeKb.id);
+      const imported = outcomes.filter((outcome) => outcome.status === "imported");
+      const failed = outcomes.filter((outcome) => outcome.status === "failed");
+      if (imported.length) {
+        addToast({ type: "success", message: `已导入 ${imported.length} 份文档` });
       }
+      if (failed.length) {
+        const message = failed.length === 1 ? failed[0].message : `${failed.length} 份文档导入失败，可在列表中查看原因`;
+        addToast({ type: "error", message });
+      }
+    } catch (error) {
+      addToast({ type: "error", message: `入库失败：${error}` });
     }
   };
 
@@ -262,9 +253,9 @@ export function KnowledgeBasePanel() {
                   className="chip chip--on chip--icon"
                   onClick={handleImportDoc}
                   title="导入文档"
-                  disabled={!!ingestingDocId}
+                  disabled={!!importingKbId}
                 >
-                  <Plus size={12} />
+                  {importingKbId === activeKb.id ? <Loader2 size={12} className="spin" /> : <Plus size={12} />}
                 </button>
                 <button
                   className="chip chip--icon"
@@ -287,8 +278,7 @@ export function KnowledgeBasePanel() {
                 </div>
               )}
               {activeDocs.map((doc) => {
-                const ingKey = `${activeKb.id}::${doc.sourcePath}`;
-                const isIngesting = ingestingDocId === ingKey;
+                const isIngesting = doc.status === "ingesting";
                 return (
                   <div key={doc.id} className="kb-doc">
                     <div className="kb-doc__main">

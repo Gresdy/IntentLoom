@@ -447,7 +447,7 @@ pub fn run() {
             commands::knowledge::update_knowledge_base,
             commands::knowledge::delete_knowledge_base,
             commands::knowledge::list_kb_documents,
-            commands::knowledge::ingest_kb_document,
+            commands::knowledge::import_kb_documents,
             commands::knowledge::delete_kb_document,
             commands::knowledge::kb_search,
             commands::knowledge::kb_ask,

@@ -47,3 +47,30 @@ it("uses the selected query mode and keeps answers and citations in their own kn
   expect(screen.queryByText("最近问答")).toBeNull();
   expect(screen.queryByRole("button", { name: "复制 RAG prompt" })).toBeNull();
 });
+
+it("opens the native import for the selected library and shows failed documents", async () => {
+  useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());
+  invoke.mockClear();
+  let selected = false;
+  invoke.mockImplementation(async (command: string) => {
+    switch (command) {
+      case "list_knowledge_bases":
+        return [{ id: "alpha", name: "Alpha", embedModel: "mock", documentCount: 1, chunkCount: 0 }];
+      case "list_kb_documents":
+        return selected ? [{
+          id: "doc-1", kbId: "alpha", name: "notes.txt", sizeBytes: 10,
+          charCount: 10, chunkCount: 0, status: "failed", error: "Embedding request failed",
+        }] : [];
+      case "import_kb_documents":
+        selected = true;
+        return [{ status: "failed", message: "notes.txt · Embedding request failed" }];
+      default:
+        throw new Error(`Unexpected command ${command}`);
+    }
+  });
+
+  render(<KnowledgeBasePanel />);
+  fireEvent.click(await screen.findByRole("button", { name: "导入文档" }));
+  expect(invoke).toHaveBeenCalledWith("import_kb_documents", { kbId: "alpha" });
+  expect(await screen.findByText("Embedding request failed")).toBeTruthy();
+});
