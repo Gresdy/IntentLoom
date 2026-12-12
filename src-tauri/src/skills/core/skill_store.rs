@@ -496,27 +496,28 @@ impl SkillStore {
 
     // ── Discovered Skills ──
 
-    pub fn clear_discovered(&self) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM discovered_skills", [])?;
-        Ok(())
-    }
-
-    pub fn insert_discovered(&self, rec: &DiscoveredSkillRecord) -> Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO discovered_skills (id, tool, found_path, name_guess, fingerprint, found_at, imported_skill_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![
-                rec.id,
-                rec.tool,
-                rec.found_path,
-                rec.name_guess,
-                rec.fingerprint,
-                rec.found_at,
-                rec.imported_skill_id,
-            ],
-        )?;
+    pub fn replace_discovered(&self, records: &[DiscoveredSkillRecord]) -> Result<()> {
+        let mut conn = self.conn.lock().unwrap();
+        let transaction = conn.transaction()?;
+        transaction.execute("DELETE FROM discovered_skills", [])?;
+        {
+            let mut insert = transaction.prepare(
+                "INSERT INTO discovered_skills (id, tool, found_path, name_guess, fingerprint, found_at, imported_skill_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?;
+            for record in records {
+                insert.execute(params![
+                    record.id,
+                    record.tool,
+                    record.found_path,
+                    record.name_guess,
+                    record.fingerprint,
+                    record.found_at,
+                    record.imported_skill_id,
+                ])?;
+            }
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -1320,6 +1321,28 @@ impl SkillStore {
         };
         Ok(rows)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn failed_skill_rescan_preserves_discovered_snapshot() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = SkillStore::new(&directory.path().join("test.db")).unwrap();
+    let previous = DiscoveredSkillRecord {
+        id: "original".into(),
+        tool: "codex".into(),
+        found_path: "/fixture/original".into(),
+        name_guess: None,
+        fingerprint: None,
+        found_at: 1,
+        imported_skill_id: None,
+    };
+    store.replace_discovered(std::slice::from_ref(&previous)).unwrap();
+    let duplicate = DiscoveredSkillRecord { id: "duplicate".into(), ..previous };
+    assert!(store.replace_discovered(&[duplicate.clone(), duplicate]).is_err());
+    let remaining = store.get_all_discovered().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, "original");
 }
 
 #[cfg(test)]

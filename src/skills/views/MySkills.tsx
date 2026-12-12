@@ -1258,8 +1258,8 @@ export function MySkills() {
       </div>
 
       <div className="app-toolbar">
-        <div className="flex flex-1 gap-3">
-          <div className="relative w-full max-w-[280px]">
+        <div className="skills-library__filters">
+          <div className="skills-library__search relative">
             <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
             <input
               type="text"
@@ -1277,6 +1277,8 @@ export function MySkills() {
             {(["all", "enabled", "available"] as const).map((mode) => (
               <button
                 key={mode}
+                type="button"
+                aria-pressed={filterMode === mode}
                 onClick={() => setFilterMode(mode)}
                 className={cn(
                   "app-segmented-button",
@@ -1420,10 +1422,12 @@ export function MySkills() {
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1 px-1 -mt-2 -mb-3">
+      <div className="skills-library__sources">
         {(["local", "import", "git", "skillssh"] as const).map((src) => (
           <button
             key={src}
+            type="button"
+            aria-pressed={sourceFilters.has(src)}
             onClick={() => setSourceFilters(toggleFilter(sourceFilters, src))}
             className={cn(
               "rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors",

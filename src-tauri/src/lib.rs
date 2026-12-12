@@ -413,6 +413,7 @@ pub fn run() {
             commands::fs::project_git_changes,
             commands::fs::read_dir,
             commands::fs::read_file,
+            commands::fs::search_code,
             commands::fs::open_directory,
             // AI
             commands::ai::call_ai,

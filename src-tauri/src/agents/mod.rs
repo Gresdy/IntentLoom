@@ -1282,30 +1282,21 @@ mod probe_tests {
 
 #[cfg(all(test, unix))]
 mod health_check_tests {
-    //! Probe absolute paths to test real executable stubs without changing
-    //! the process-wide environment shared by other tests.
+    //! Probe absolute paths without changing the process-wide environment.
 
     use super::*;
-    use std::io::Write;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::Ordering;
 
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-
-    fn tempdir_with_stub(name: &str, body: &str) -> std::path::PathBuf {
-        let n = SEQ.fetch_add(1, Ordering::SeqCst);
-        let pid = std::process::id();
-        let dir = std::env::temp_dir().join(format!("intentloom_hc_{name}_{pid}_{n}"));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join(name);
-        let mut f = std::fs::File::create(&path).expect("create stub");
-        f.write_all(body.as_bytes()).expect("write stub");
-        f.sync_all().ok();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        path
+    fn linked_executable(name: &str, program: &str) -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().expect("create probe fixture");
+        let path = directory.path().join(name);
+        let executable = ["/usr/bin", "/bin"]
+            .iter()
+            .map(|root| Path::new(root).join(program))
+            .find(|path| path.is_file())
+            .expect("find system executable");
+        std::os::unix::fs::symlink(executable, &path).expect("link system executable");
+        (directory, path)
     }
 
     #[test]
@@ -1329,10 +1320,10 @@ mod health_check_tests {
 
     #[test]
     fn successful_probe_reports_available_with_latency() {
-        // A trivial stub: `echo 1.0.0`. The probe should treat
+        // A successful system executable. The probe should treat
         // the clean exit 0 as a successful handshake, populate
         // the resolved path, and report a non-zero latency.
-        let stub = tempdir_with_stub("ok-cli", "#!/bin/sh\necho 1.0.0\n");
+        let (_directory, stub) = linked_executable("ok-cli", "true");
         let result = health_check_default(stub.to_str().unwrap(), || Some("1.0.0".into()));
         assert!(result.available, "ok binary must be available, error={:?}", result.error);
         assert!(result.path.is_some(), "resolved path must be populated");
@@ -1349,11 +1340,11 @@ mod health_check_tests {
 
     #[test]
     fn failing_binary_reports_unavailable_with_exit_code() {
-        // A stub that exits 1 immediately. The probe must
+        // A system executable that exits 1. The probe must
         // report `available: false` with an error string
         // carrying the exit code so the UI can show
         // "exited with 1" in the chip.
-        let stub = tempdir_with_stub("bad-cli", "#!/bin/sh\nexit 1\n");
+        let (_directory, stub) = linked_executable("bad-cli", "false");
         let result = health_check_default(stub.to_str().unwrap(), || None);
         assert!(!result.available, "exiting-non-zero binary must be unavailable");
         assert!(result.path.is_some(), "path is still resolved even on a non-zero exit");
@@ -1369,7 +1360,7 @@ mod health_check_tests {
         // called at all, so a future caller can pass an
         // expensive closure (e.g. one that re-runs the
         // version probe) and rely on short-circuiting.
-        let stub = tempdir_with_stub("bad-cli-2", "#!/bin/sh\nexit 2\n");
+        let (_directory, stub) = linked_executable("bad-cli-2", "false");
         use std::sync::atomic::AtomicBool;
         let called = AtomicBool::new(false);
         let result = health_check_default(stub.to_str().unwrap(), || {

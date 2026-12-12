@@ -20,7 +20,9 @@ const SIZES = {
 export function Dialog({ isOpen, onClose, title, children, size = "md", showClose = true }: DialogProps) {
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      onClose();
     },
     [onClose]
   );
@@ -42,6 +44,9 @@ export function Dialog({ isOpen, onClose, title, children, size = "md", showClos
     >
       <div
         className="relative rounded-xl overflow-hidden animate-scaleIn"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         style={{
           width: "100%",
           maxWidth: SIZES[size],
@@ -60,6 +65,7 @@ export function Dialog({ isOpen, onClose, title, children, size = "md", showClos
             {title && <h2 className="font-semibold">{title}</h2>}
             {showClose && (
               <button
+                aria-label="关闭弹窗"
                 onClick={onClose}
                 className="p-1 rounded hover:bg-bg-soft transition-colors ilo-fg-faint"
               >

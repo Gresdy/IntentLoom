@@ -19,9 +19,9 @@ function loadMemories(): Memory[] {
   }
 }
 
-export function MemoryPanel({ initialSession }: { initialSession?: string } = {}) {
-  const [view, setView] = useState<"brain" | "sources">(initialSession ? "sources" : "brain");
-  const [sourcesOpened, setSourcesOpened] = useState(Boolean(initialSession));
+export function MemoryPanel({ initialSession, openSources }: { initialSession?: string; openSources?: boolean } = {}) {
+  const [view, setView] = useState<"brain" | "sources">(initialSession || openSources ? "sources" : "brain");
+  const [sourcesOpened, setSourcesOpened] = useState(Boolean(initialSession || openSources));
   const [category, setCategory] = useState<MemoryCategory | "">("");
   const [memories, setMemories] = useState(loadMemories);
   const [query, setQuery] = useState("");

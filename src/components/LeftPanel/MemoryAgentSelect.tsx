@@ -16,7 +16,10 @@ export function MemoryAgentSelect({
   const countFor = (id: string) => id === "all"
     ? Array.from(counts?.values() ?? []).reduce((sum, count) => sum + count, 0)
     : counts?.get(id) ?? 0;
-  const options = [["all", "全部 Agent"], ...Object.entries(agents)];
+  const ids = new Set([...Object.keys(agents), ...(counts?.keys() ?? [])]);
+  const options = [...ids].map((id) => [id, agents[id] ?? id]);
+  if (counts) options.sort(([a, aLabel], [b, bLabel]) => countFor(b) - countFor(a) || aLabel.localeCompare(bLabel));
+  options.unshift(["all", "全部 Agent"]);
   return <Select.Root value={value || "all"} onValueChange={(id) => onChange(id === "all" ? "" : id)}>
     <Select.Trigger className="memory-agent-trigger" aria-label="筛选 Agent">
       <Select.Value />

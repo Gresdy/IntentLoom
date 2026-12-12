@@ -1,17 +1,7 @@
-/**
- * SkillsManager - Entry point for the migrated xingkongliang/skills-manager
- * module. Wraps the migrated AppContext + views and embeds them inside
- * IntentLoom's shell so the user can reach them from Settings.
- *
- * Layout:
- *   - Header: title + 4 uniform chips (no color coding — only the active
- *     one is filled).
- *   - Two columns: left = at-a-glance skill overview (counts + status),
- *     right = the active tab's content.
- */
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { AppProvider, useApp } from "@/skills/context/AppContext";
-import { toast } from "sonner";
+import { createPortal } from "react-dom";
+import { toast, Toaster } from "sonner";
 import { ThemeProvider } from "@/skills/context/ThemeContext";
 import { MySkills } from "@/skills/views/MySkills";
 import { InstallSkills } from "@/skills/views/InstallSkills";
@@ -21,7 +11,7 @@ import { WorkspaceView } from "@/skills/views/WorkspaceView";
 import { CODING_WORKSPACE_CONFIG, LOBSTER_WORKSPACE_CONFIG } from "@/skills/views/workspaceConfigs";
 import { Dashboard } from "@/skills/views/Dashboard";
 import { Settings } from "@/skills/views/Settings";
-import { applyTextSize } from "@/skills/lib/textScale";
+import { TEXT_SIZE_SCALE_MAP } from "@/skills/lib/textScale";
 import { useThemeStore } from "@/stores/useThemeStore";
 import { I18nextProvider } from "react-i18next";
 import skillsI18n from "@/skills/i18n";
@@ -90,7 +80,7 @@ function SkillsContent() {
   // refreshManagedSkills is called after to make the new skills appear.
   // Older builds without this wiring simply degrade to "no button".
   const app = useApp();
-  const { appError, refreshAppData, refreshManagedSkills } = app;
+  const { appError, refreshAppData, refreshManagedSkills, textSize } = app;
   const scanLocalSkills = app.scanLocalSkills as
     | (() => Promise<{ tools_scanned: number; skills_found: number }>)
     | undefined;
@@ -117,12 +107,6 @@ function SkillsContent() {
     }
   };
 
-  useEffect(() => {
-    const root = document.documentElement;
-    const stored = root.getAttribute("data-text-size") || "100";
-    applyTextSize(stored);
-  }, []);
-
   const view = (() => {
     switch (tab) {
       case "install": return <InstallSkills embedded onOpenLibrary={() => setTab("library")} />;
@@ -137,50 +121,42 @@ function SkillsContent() {
 
   return (
     <div className="skills-scope flex h-full w-full flex-col bg-bg text-fg">
-      {/* Header — uniform chip row, only the active one is filled */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-border-subtle bg-bg-soft px-3 py-2">
-        <div className="mr-2 flex items-center gap-1.5 pl-0.5 text-sm font-semibold text-fg">
+      <header className="skills-manager__toolbar">
+        <div className="skills-manager__title">
           <Sparkles size={14} className="ilo-fg-accent" />
           Skills
         </div>
-        <div className="ml-1 flex flex-1 flex-wrap items-center gap-1">
-          {TAB_ITEMS.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                className={
-                  "inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs " +
-                  (active
-                    ? "bg-accent text-accent-fg"
-                    : "text-fg-dim hover:bg-bg-elev")
-                }
-              >
-                {t.icon}
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-          {scanLocalSkills ? (
-            <button
-              onClick={handleScanLocal}
-              disabled={scanning}
-              title="扫描 ~/.claude/skills、~/.hermes/skills 等本地 agent skill 目录"
-              className="ml-auto mr-2 inline-flex items-center gap-1 rounded-md border border-border-subtle bg-bg-soft px-2 py-1 text-xs text-fg-dim transition-colors hover:border-accent hover:text-fg disabled:opacity-60"
-            >
-              <HardDrive size={12} className={scanning ? "animate-pulse" : ""} />
-              <span>{scanning ? "扫描中…" : "扫描本地"}</span>
+        <nav className="skills-manager__tabs" aria-label="Skills 分区">
+          {TAB_ITEMS.map((item) => (
+            <button key={item.id} type="button" aria-current={tab === item.id ? "page" : undefined} onClick={() => setTab(item.id)}>
+              {item.icon}
+              <span>{item.label}</span>
             </button>
-          ) : null}
-        </div>
-      </div>
+          ))}
+        </nav>
+        {scanLocalSkills && (
+          <button type="button" className="chip skills-manager__scan" onClick={handleScanLocal} disabled={scanning}>
+            <HardDrive size={14} aria-hidden="true" />
+            {scanning ? "扫描中…" : "扫描本地"}
+          </button>
+        )}
+      </header>
 
       {appError && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2">
         <span>{appError}</span>
         <button type="button" className="chip" onClick={() => void refreshAppData()}>重试</button>
       </div>}
-      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{view}</main>
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div style={{ zoom: TEXT_SIZE_SCALE_MAP[textSize] ?? "1" }}>{view}</div>
+      </main>
+      {createPortal(
+        <Toaster position="bottom-right" toastOptions={{ style: {
+          background: "var(--bg-elev)",
+          borderColor: "var(--border)",
+          color: "var(--fg)",
+        } }} />,
+        document.body,
+      )}
     </div>
   );
 }
@@ -191,7 +167,7 @@ export function SkillsManager() {
     <SettingsPanelBoundary title="Skills">
     <I18nextProvider i18n={skillsI18n}>
     <ThemeProvider>
-      <AppProvider>
+      <AppProvider embedded>
         <SkillsContent />
       </AppProvider>
     </ThemeProvider>

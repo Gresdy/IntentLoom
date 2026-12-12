@@ -116,3 +116,91 @@
 .skills-scope .app-button-primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .skills-scope .skills-install .app-page-header button { margin-inline-end: 4px; padding: 8px 10px; }
 .skills-scope .app-button-primary:disabled, .skills-scope .app-button-secondary:disabled { opacity: .55; }
+
+.skills-manager__toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elev);
+}
+.skills-manager__title, .skills-manager__tabs button, .skills-manager__scan {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.skills-manager__title { font-size: 14px; font-weight: 650; }
+.skills-manager__tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 2px;
+}
+.skills-manager__tabs button {
+  flex-shrink: 0;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--fg-dim);
+  white-space: nowrap;
+  font-size: 12px;
+}
+.skills-manager__tabs button:hover { background: var(--bg-soft); color: var(--fg); }
+.skills-manager__tabs button[aria-current="page"] {
+  color: var(--accent);
+  border-color: var(--border);
+  background: var(--accent-soft);
+}
+.skills-manager__tabs button:focus-visible { outline: 2px solid var(--accent); }
+.skills-manager__scan { white-space: nowrap; }
+
+.skills-scope .app-input { background: var(--bg-elev); }
+.skills-scope .app-input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.skills-scope .app-toolbar, .skills-library__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.skills-scope .app-toolbar { margin-bottom: 10px; }
+.skills-library__filters { flex: 1 0 100%; }
+.skills-library__search { flex: 1 1 200px; max-width: 280px; }
+.skills-scope .app-segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+}
+.skills-scope .app-segmented-button {
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--fg-dim);
+  font-size: 12px;
+}
+.skills-scope .app-segmented-button:hover { color: var(--fg); }
+.skills-scope .app-segmented-button-active {
+  color: var(--accent);
+  background: var(--bg-elev);
+}
+.skills-library__sources {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.skills-library__sources > button { border: 1px solid var(--border); color: var(--fg-dim); }
+.skills-library__sources > button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}

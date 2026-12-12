@@ -19,6 +19,8 @@ interface AppState {
   loading: boolean;
   appError: string | null;
   helpOpen: boolean;
+  textSize: string;
+  setTextSize: (size: string) => void;
   detailSkillId: string | null;
   refreshAppData: () => Promise<void>;
   refreshPresets: () => Promise<void>;
@@ -46,7 +48,7 @@ const LEGACY_VIEWED_PRESET_LS_KEY = "skills-manager.viewedScenarioId";
 
 const AppContext = createContext<AppState | null>(null);
 
-export function AppProvider({ children }: { children: ReactNode }) {
+export function AppProvider({ children, embedded = false }: { children: ReactNode; embedded?: boolean }) {
   const SKILL_UPDATE_TOAST_ID = "skill-update-available";
   const [presets, setPresets] = useState<Preset[]>([]);
   const [activePreset, setActivePreset] = useState<Preset | null>(null);
@@ -63,6 +65,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [appError, setAppError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [textSize, setTextSize] = useState("default");
   const [detailSkillId, setDetailSkillId] = useState<string | null>(null);
   const autoCheckInFlightRef = useRef(false);
   const lastUpdateNotificationRef = useRef<string | null>(null);
@@ -196,16 +199,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       api.logStartupEvent("refresh_app_data_start", performance.now()).catch(() => {});
       await refreshAppData();
       api.logStartupEvent("refresh_app_data_done", performance.now()).catch(() => {});
-      // Apply saved text size on startup
-      const savedSize = await api.getSettings("text_size").catch(() => null);
-      if (savedSize) {
-        applyTextSize(savedSize);
-      }
     }
     init();
   }, [refreshAppData]);
 
   useEffect(() => {
+    let active = true;
+    void api.getSettings("text_size").then((size) => {
+      if (active && size) setTextSize(size);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!embedded) applyTextSize(textSize);
+  }, [embedded, textSize]);
+
+  useEffect(() => {
+    if (embedded) return;
     const unlistenPromise = listen("tray-open-updates", () => {
       setDetailSkillId(null);
       if (!window.location.pathname.endsWith("/my-skills")) {
@@ -221,7 +232,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           console.error("Failed to unlisten tray-open-updates:", error);
         });
     };
-  }, []);
+  }, [embedded]);
 
   useEffect(() => {
     let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -382,6 +393,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         loading,
         appError,
         helpOpen,
+        textSize,
+        setTextSize,
         detailSkillId,
         refreshAppData,
         refreshPresets,

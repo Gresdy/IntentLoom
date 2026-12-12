@@ -172,7 +172,7 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [activeApp, setActiveApp] = useState<AppId>(getInitialApp);
   const sharedFeatureApp: AppId =
     activeApp === "claude-desktop" ? "claude" : activeApp;
-  const [currentView, setCurrentView] = useState<View>(getInitialView);
+  const [currentView, setCurrentView] = useState<View>(() => embedded ? "providers" : getInitialView());
   const [skillsDiscoverySource, setSkillsDiscoverySource] =
     useState<SkillsPageSource>("repos");
   const [settingsDefaultTab, setSettingsDefaultTab] = useState("general");
@@ -180,8 +180,8 @@ function App({ embedded = false }: { embedded?: boolean }) {
   const [isWindowMaximized, setIsWindowMaximized] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(VIEW_STORAGE_KEY, currentView);
-  }, [currentView]);
+    if (!embedded) localStorage.setItem(VIEW_STORAGE_KEY, currentView);
+  }, [currentView, embedded]);
 
   const { data: settingsData } = useSettingsQuery();
   const useAppWindowControls =

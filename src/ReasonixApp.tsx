@@ -128,7 +128,7 @@ const PANEL_TITLES: Record<NavKey, string> = {
 export const ReasonixApp: React.FC = () => {
   const {
     state, send, cancel, approve,
-    newSession, listSessions, resumeSession, deleteSession, renameSession, pickWorkspace,
+    newSession, resumeSession, deleteSession, renameSession, pickWorkspace,
     setModel, selectWorkspace,
   } = useReasonixController();
 
@@ -150,7 +150,7 @@ export const ReasonixApp: React.FC = () => {
     (s: ReturnType<typeof useComposerPrefsStore.getState>) => s.setReasoning,
   );
 
-  const [histView, setHistView] = useState<any[] | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
   // Loom panel width lives in localStorage so the column stays at
   // the user's preferred size across reloads. 320 px matches the
@@ -362,7 +362,10 @@ export const ReasonixApp: React.FC = () => {
       if (key !== "settings") {
         next.delete("projectView");
         next.delete("localSession");
+        next.delete("memoryView");
         next.delete("view");
+        next.delete("tab");
+        next.delete("skillInstallTab");
       }
       if (key === "chat") {
         next.delete("panel");
@@ -480,6 +483,7 @@ export const ReasonixApp: React.FC = () => {
   // Global shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key === "k") {
         e.preventDefault();
@@ -506,6 +510,7 @@ export const ReasonixApp: React.FC = () => {
         if (settingsOpen) {
           nextL.delete("view");
           nextL.delete("tab");
+          nextL.delete("skillInstallTab");
         } else {
           nextL.set("view", "settings");
         }
@@ -526,19 +531,21 @@ export const ReasonixApp: React.FC = () => {
         } else if (settingsOpen) {
           const next = new URLSearchParams(searchParams);
           next.delete("view");
+          next.delete("tab");
+          next.delete("skillInstallTab");
           setSearchParams(next, { replace: true });
+        } else if (historyOpen) {
+          setHistoryOpen(false);
         } else if (isMainView) {
           const next = new URLSearchParams(searchParams);
           next.delete("panel");
           setSearchParams(next, { replace: true });
-        } else if (histView !== null) {
-          setHistView(null);
         }
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [newSession, setThemeMode, themeMode, cmdPaletteOpen, isMainView, histView, settingsOpen, searchParams, setSearchParams]);
+  }, [newSession, setThemeMode, themeMode, cmdPaletteOpen, isMainView, historyOpen, settingsOpen, searchParams, setSearchParams]);
   // Command palette commands
   const commands = useCommandPalette({
     onNewChat: () => { newSession(); setCmdPaletteOpen(false); },
@@ -551,6 +558,20 @@ export const ReasonixApp: React.FC = () => {
 },
     onToggleTheme: () => { setThemeMode(themeMode === "dark" ? "light" : "dark"); },
   });
+
+  function openConversation(id: string) {
+    const conversation = useConversationStore.getState().conversations.find((item) => item.id === id);
+    if (!conversation || (state.running && currentConversationId !== id)) return;
+    if (!state.running) {
+      const agent = ALL_AGENTS.find(({ id }) => id === (conversation.metadata?.agentId ?? "claude"));
+      if (agent) setCurrentApp(agent.id);
+      selectWorkspace(conversation.metadata?.workspace);
+      resumeSession(id);
+    }
+    setHistoryOpen(false);
+    setConversationView("chat");
+    handleNavClick("chat");
+  }
 
   // Right panel content
   const renderRightPanel = () => {
@@ -585,18 +606,7 @@ export const ReasonixApp: React.FC = () => {
         return <PersonalWorkbench
           running={state.running}
           activeId={currentConversationId ?? null}
-          onResume={(id) => {
-            const conversation = useConversationStore.getState().conversations.find((item) => item.id === id);
-            if (!conversation || (state.running && currentConversationId !== id)) return;
-            if (!state.running) {
-              const agent = ALL_AGENTS.find(({ id }) => id === (conversation.metadata?.agentId ?? "claude"));
-              if (agent) setCurrentApp(agent.id);
-              selectWorkspace(conversation.metadata?.workspace);
-              resumeSession(id);
-            }
-            setConversationView("chat");
-            handleNavClick("chat");
-          }}
+          onResume={openConversation}
           onRead={(id) => {
             const next = new URLSearchParams(searchParams);
             next.set("panel", "memory");
@@ -622,7 +632,8 @@ export const ReasonixApp: React.FC = () => {
         />;
       case "memory": {
         const session = searchParams.get("localSession") ?? undefined;
-        return <MemoryPanel key={session ?? "memory"} initialSession={session} />;
+        const sources = searchParams.get("memoryView") === "sources";
+        return <MemoryPanel key={session ?? (sources ? "sources" : "memory")} initialSession={session} openSources={sources} />;
       }
       case "knowledge":
         return (
@@ -820,7 +831,7 @@ export const ReasonixApp: React.FC = () => {
             >
               <LayoutGrid size={13} />
             </button>
-            <button className="chip chip--icon" onClick={() => listSessions().then(setHistView)} disabled={state.running} title="历史记录">
+            <button className="chip chip--icon" onClick={() => setHistoryOpen(true)} disabled={state.running} title="历史记录">
               <History size={13} />
             </button>
             <button className="chip chip--icon" onClick={() => setThemeMode(themeMode === "dark" ? "light" : "dark")} title="切换主题">
@@ -1177,41 +1188,40 @@ export const ReasonixApp: React.FC = () => {
         </div>
       )}
 
-      {/* ── History Drawer ── */}
-      {histView !== null && (
+      {historyOpen && (
         <HistoryDrawer
-          sessions={histView}
-          onResume={(path) => { setHistView(null); resumeSession(path); }}
-          onDelete={(path) => { deleteSession(path); listSessions().then(setHistView); }}
-          onRename={(path, title) => { renameSession(path, title); listSessions().then(setHistView); }}
-          onClose={() => setHistView(null)}
+          running={state.running}
+          onResume={openConversation}
+          onDelete={deleteSession}
+          onRename={renameSession}
+          onClose={() => setHistoryOpen(false)}
         />
       )}
 
-      {/* ── Settings Drawer(统一的设置弹框:左侧 nav 分组,右侧内容) ── */}
       {settingsOpen && (
         <SettingsDrawer
           initialTab={initialSettingsTab}
+          running={state.running}
           onClose={() => {
             const next = new URLSearchParams(searchParams);
             next.delete("view");
             next.delete("tab");
+            next.delete("skillInstallTab");
             setSearchParams(next, { replace: true });
           }}
-          onResumeSession={(path) => {
-            // 从设置里的「会话管理」tab 唤起历史会话后,顺手清掉
-            // panel URL(切回聊天)以及 view URL(关闭设置),与旧 slide-in
-            // 行为对齐。
-            setHistView(null);
-            resumeSession(path);
+          onResumeSession={openConversation}
+          onDeleteSession={deleteSession}
+          onRenameSession={renameSession}
+          onBrowseLocalSessions={() => {
             const next = new URLSearchParams(searchParams);
+            next.set("panel", "memory");
+            next.set("memoryView", "sources");
             next.delete("view");
             next.delete("tab");
-            next.delete("panel");
-            setSearchParams(next, { replace: true });
-          }}
-          onDeleteSession={(path) => {
-            deleteSession(path);
+            next.delete("skillInstallTab");
+            next.delete("localSession");
+            next.delete("projectView");
+            setSearchParams(next);
           }}
         />
       )}

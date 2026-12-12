@@ -68,14 +68,8 @@ pub async fn scan_local_skills(
             rec.imported_skill_id = match_imported_skill_id(rec, &managed_skills);
         }
 
-        // Clear and repopulate discovered
-        store.clear_discovered().map_err(AppError::db)?;
-        for rec in &plan.discovered {
-            store.insert_discovered(rec).map_err(AppError::db)?;
-        }
-
-        let all_discovered = store.get_all_discovered().map_err(AppError::db)?;
-        let groups = scanner::group_discovered(&all_discovered);
+        store.replace_discovered(&plan.discovered).map_err(AppError::db)?;
+        let groups = scanner::group_discovered(&plan.discovered);
 
         Ok(ScanResultDto {
             tools_scanned: plan.tools_scanned,

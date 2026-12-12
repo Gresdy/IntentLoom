@@ -275,6 +275,96 @@ pub async fn read_file(file_path: String) -> Result<String, String> {
     .map_err(|error| format!("join error: {error}"))?
 }
 
+#[derive(Serialize)]
+struct ProjectSearchHit {
+    file: String,
+    line: usize,
+    preview: String,
+}
+
+#[derive(Serialize)]
+pub struct ProjectSearchResults {
+    hits: Vec<ProjectSearchHit>,
+    limited: bool,
+}
+
+#[command]
+pub async fn search_code(query: String, dir_path: String) -> Result<ProjectSearchResults, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let query = query.trim();
+        if query.is_empty() || query.chars().count() > 256 {
+            return Err("请输入 1 到 256 个字符".into());
+        }
+        let root = canonical_project_path(Path::new(&dir_path))?;
+        if !root.is_dir() {
+            return Err("项目目录不可用".into());
+        }
+        Ok(search_project(&root, query))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn search_project(root: &Path, query: &str) -> ProjectSearchResults {
+    const MAX_ENTRIES: usize = 12_000;
+    const MAX_FILE_BYTES: u64 = 1024 * 1024;
+    const MAX_TOTAL_BYTES: usize = 80 * 1024 * 1024;
+    const MAX_HITS: usize = 150;
+    let needle = query.to_lowercase();
+    let mut hits = Vec::new();
+    let mut bytes_read = 0;
+    let repo = git2::Repository::open(root).ok();
+    let entries = walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .sort_by_file_name()
+        .into_iter()
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            let name = entry.file_name().to_string_lossy();
+            !name.starts_with('.')
+                && !matches!(name.as_ref(), "node_modules" | "target" | "dist" | "vendor")
+                && !repo.as_ref().is_some_and(|repo| {
+                    entry.path().strip_prefix(root).ok().is_some_and(|path| {
+                        repo.status_should_ignore(path).unwrap_or(false)
+                    })
+                })
+        });
+    for (index, entry) in entries.enumerate() {
+        if index >= MAX_ENTRIES || bytes_read >= MAX_TOTAL_BYTES || hits.len() == MAX_HITS {
+            return ProjectSearchResults { hits, limited: true };
+        }
+        let Ok(entry) = entry else { continue };
+        if !entry.file_type().is_file()
+            || !entry.metadata().is_ok_and(|meta| meta.len() <= MAX_FILE_BYTES)
+        {
+            continue;
+        }
+        let Ok(file) = std::fs::File::open(entry.path()) else { continue };
+        let mut bytes = Vec::new();
+        let result = file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes);
+        bytes_read += bytes.len();
+        if result.is_err() || bytes.len() as u64 > MAX_FILE_BYTES || bytes.contains(&0) {
+            continue;
+        }
+        let Ok(content) = std::str::from_utf8(&bytes) else { continue };
+        for (line, text) in content.lines().enumerate() {
+            if text.to_lowercase().contains(&needle) {
+                if hits.len() == MAX_HITS {
+                    return ProjectSearchResults { hits, limited: true };
+                }
+                hits.push(ProjectSearchHit {
+                    file: entry.path().strip_prefix(root).unwrap_or(entry.path()).to_string_lossy().into_owned(),
+                    line: line + 1,
+                    preview: text.trim().chars().take(240).collect(),
+                });
+            }
+        }
+    }
+    ProjectSearchResults { hits, limited: false }
+}
+
 #[command]
 pub async fn open_directory(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -292,6 +382,26 @@ pub async fn open_directory(path: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_search_reads_text_and_skips_ignored_and_binary_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        git2::Repository::init(dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "ignored.txt").unwrap();
+        std::fs::write(dir.join("ignored.txt"), "needle").unwrap();
+        std::fs::write(dir.join("binary.dat"), b"\0needle").unwrap();
+        std::fs::create_dir(dir.join("node_modules")).unwrap();
+        std::fs::write(dir.join("node_modules/index.js"), "needle").unwrap();
+        std::fs::write(dir.join("code.rs"), "first\nThe Needle appears here\n").unwrap();
+
+        let result = search_project(dir, "nEEdle");
+        assert!(!result.limited);
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.hits[0].file, "code.rs");
+        assert_eq!(result.hits[0].line, 2);
+        assert_eq!(result.hits[0].preview, "The Needle appears here");
+    }
 
     #[test]
     fn project_refresh_discovers_linked_worktrees_inside_the_root() {

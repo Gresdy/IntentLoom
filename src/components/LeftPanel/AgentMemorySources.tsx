@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FileText, MessageSquare, Plus, RefreshCw, Search } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { sessionsApi, sessionSourceKey } from "@cc-switch/lib/api/sessions";
@@ -24,7 +24,7 @@ const agentNames: Record<string, string> = {
 export const agentName = (id: string) => agentNames[id] ?? id;
 
 type SourceKind = "sessions" | "files";
-type Source = { id: string; kind: SourceKind; agent: string; path: string; title: string; project?: string; location?: string };
+type Source = { id: string; kind: SourceKind; agent: string; path: string; title: string; sessionId?: string; project?: string; location?: string };
 type MemoryFile = { agent: string; name: string; path: string };
 type LoadResult<T> = { value?: T; error?: string };
 const PAGE_SIZE = 50;
@@ -46,7 +46,7 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [pendingSession, setPendingSession] = useState(initialSession);
-  const [selected, setSelected] = useState<Source>();
+  const [selectedId, setSelectedId] = useState<string>();
   const [messagePage, setMessagePage] = useState(1);
   const [detail, setDetail] = useState<LoadResult<SessionMessage[] | string>>({});
   const [suggestionsOnly, setSuggestionsOnly] = useState(false);
@@ -58,12 +58,18 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
     sessionsApi.list().then(
       (sessions) => {
         if (!current) return;
-        setSessionList({ value: sessions.flatMap((session) => session.sourcePath ? [{
-          id: sessionSourceKey(session)!,
-          kind: "sessions", agent: session.providerId, path: session.sourcePath,
-          title: session.title || session.summary || session.sessionId,
-          project: session.projectDir ?? undefined,
-        }] : []) });
+        const sources = new Map<string, Source>();
+        for (const session of sessions) {
+          const id = sessionSourceKey(session);
+          if (!id || !session.sourcePath || sources.has(id)) continue;
+          sources.set(id, {
+            id, kind: "sessions", agent: session.providerId, path: session.sourcePath,
+            title: session.title || session.summary || session.sessionId,
+            sessionId: session.sessionId,
+            project: session.projectDir ?? undefined,
+          });
+        }
+        setSessionList({ value: [...sources.values()] });
       },
       (error) => { if (current) setSessionList({ error: String(error) }); },
     );
@@ -84,11 +90,23 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
     if (!sessionList.value || !pendingSession) return;
     const index = sessionList.value.findIndex((session) => session.id === pendingSession);
     if (index >= 0) {
-      setSelected(sessionList.value[index]);
+      setSelectedId(sessionList.value[index].id);
       setPage(Math.ceil((index + 1) / PAGE_SIZE));
       setPendingSession(undefined);
     }
   }, [pendingSession, sessionList.value]);
+
+  const items = kind === "sessions" ? sessionList : fileList;
+  const counts = items.value?.reduce((result, source) => {
+    result.set(source.agent, (result.get(source.agent) ?? 0) + 1);
+    return result;
+  }, new Map<string, number>());
+  const query = search.trim().toLowerCase();
+  const filtered = (items.value ?? []).filter((source) =>
+    (!agent || source.agent === agent) &&
+    (!query || [source.title, source.project, source.path, source.sessionId].some((value) => value?.toLowerCase().includes(query))),
+  );
+  const selected = filtered.find((source) => source.id === selectedId);
 
   useEffect(() => {
     if (!selected) return;
@@ -102,25 +120,34 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
       (error) => { if (current) setDetail({ error: String(error) }); },
     );
     return () => { current = false; };
-  }, [selected, revision]);
+  }, [selected]);
 
-  const items = kind === "sessions" ? sessionList : fileList;
-  const counts = items.value?.reduce((result, source) => {
-    result.set(source.agent, (result.get(source.agent) ?? 0) + 1);
-    return result;
-  }, new Map<string, number>());
-  const query = search.trim().toLowerCase();
-  const filtered = (items.value ?? []).filter((source) =>
-    (!agent || source.agent === agent) &&
-    (!query || [source.title, source.project, source.path].some((value) => value?.toLowerCase().includes(query))),
-  );
-  const messages = Array.isArray(detail.value) ? detail.value : [];
-  const indexedMessages = messages.map((message, index) => ({
-    message, index,
-    category: message.role === "user" ? suggestedCategory(message.content) : undefined,
-  }));
+  const indexedMessages = useMemo(() => {
+    const messages = Array.isArray(detail.value) ? detail.value : [];
+    return messages.map((message, index) => ({
+      message, index,
+      category: message.role === "user" ? suggestedCategory(message.content) : undefined,
+    }));
+  }, [detail.value]);
   const candidates = indexedMessages.filter(({ category }) => category !== undefined);
   const visibleMessages = suggestionsOnly ? candidates : indexedMessages;
+
+  function changeKind(next: SourceKind) {
+    if (kind === next) return;
+    setKind(next);
+    setAgent("");
+    setSearch("");
+    setPage(1);
+    clearSelection();
+  }
+
+  function clearSelection() {
+    setPendingSession(undefined);
+    setSelectedId(undefined);
+    setDetail({});
+    setMessagePage(1);
+    setSuggestionsOnly(false);
+  }
 
   function capture(text: string, category: MemoryCategory = "other", index?: number) {
     if (!selected || !text.trim()) return;
@@ -134,13 +161,13 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
   return <div className="memory-panel memory-source-panel">
     <section className="memory-list" aria-label="Agent 来源列表">
       <div className="memory-toolbar" role="group" aria-label="来源类型">
-        <button type="button" aria-pressed={kind === "sessions"} onClick={() => { setKind("sessions"); setPage(1); setAgent(""); setSelected(undefined); }}><MessageSquare size={15} /> 会话</button>
-        <button type="button" aria-pressed={kind === "files"} onClick={() => { setKind("files"); setPage(1); setAgent(""); setSelected(undefined); }}><FileText size={15} /> 记忆文件</button>
+        <button type="button" aria-pressed={kind === "sessions"} onClick={() => changeKind("sessions")}><MessageSquare size={15} /> 会话</button>
+        <button type="button" aria-pressed={kind === "files"} onClick={() => changeKind("files")}><FileText size={15} /> 记忆文件</button>
         <button type="button" aria-label="刷新来源" title="刷新来源" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={15} /></button>
       </div>
       <div className="memory-source-filters">
-        <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
-        <MemoryAgentSelect value={agent} onChange={(value) => { setAgent(value); setPage(1); }} agents={agentNames} counts={counts} />
+        <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索 Agent 来源" placeholder={kind === "sessions" ? "搜索标题、项目或会话 ID" : "搜索文件名或路径"} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); clearSelection(); }} /></label>
+        <MemoryAgentSelect value={agent} onChange={(value) => { setAgent(value); setPage(1); clearSelection(); }} agents={agentNames} counts={counts} />
       </div>
       {items.value && <p className="memory-list-count">{filtered.length} {kind === "files" ? "个文件" : "条会话"}{query && ` · 共 ${agent ? counts?.get(agent) ?? 0 : items.value.length} 条来源`}</p>}
       {items.error ? <p role="alert">{items.error}</p> : !items.value ? <p role="status">正在读取本机来源…</p> :
@@ -148,10 +175,8 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
           {filtered.slice(0, page * PAGE_SIZE).map((source) => <li key={source.id}>
             <button type="button" aria-pressed={selected?.id === source.id} title={source.path} onClick={() => {
               if (source.id === selected?.id) return;
-              setDetail({});
-              setMessagePage(1);
-              setSuggestionsOnly(false);
-              setSelected(source);
+              clearSelection();
+              setSelectedId(source.id);
             }}>
               <span className="memory-row-icon" aria-hidden="true">{source.kind === "files" ? <FileText size={16} /> : <MessageSquare size={16} />}</span>
               <span className="memory-row-text"><strong>{source.title}</strong><small>{[agentName(source.agent), source.location || source.project].filter(Boolean).join(" · ")}</small></span>
@@ -176,7 +201,7 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
           {candidates.length > 0 && <button type="button" aria-pressed={suggestionsOnly} onClick={() => { setSuggestionsOnly(!suggestionsOnly); setMessagePage(1); }}>
             {suggestionsOnly ? "显示全部消息" : `查看 ${candidates.length} 条记忆候选`}
           </button>}
-          {!messages.length && <p>这条会话没有可读取的消息</p>}
+          {!indexedMessages.length && <p>这条会话没有可读取的消息</p>}
           {visibleMessages.slice(0, messagePage * PAGE_SIZE).map(({ message, index, category }) => <article className="memory-message" key={index}>
             <header><strong>{message.role === "user" ? "用户" : message.role === "assistant" ? "助手" : message.role} · {index + 1}</strong>
               {category && <small>{MEMORY_CATEGORIES[category]}</small>}

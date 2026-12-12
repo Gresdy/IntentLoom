@@ -3,10 +3,11 @@ import {
   Bot, Sparkles, Users, FileCode, Server, MessageSquare, Search as SearchIcon,
   Settings as SettingsIcon, BookOpen,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useThemeStore, ACCENT_COLORS_LIST, FONT_SIZE_OPTIONS } from "../../stores/useThemeStore";
 import { useDialogDrag } from "@/hooks/useDialogDrag";
 import { ModelPanel } from "./ModelPanel";
+import { version } from "../../../package.json";
 
 // Heavy panels (originally lazy-loaded behind the sidebar popup) are
 // re-used here so the Settings drawer doesn't pay their bundle cost up
@@ -50,8 +51,11 @@ interface SettingsDrawerProps {
   // 允许从外部 deep-link 到某个 tab(由 ToolsModal 快捷入口或 URL 传入)。
   initialTab?: SettingsTab;
   // 会话管理 tab 需要这两个回调去唤起 / 删除一个 session。
-  onResumeSession?: (path: string) => void;
-  onDeleteSession?: (path: string) => void;
+  onResumeSession: (id: string) => void;
+  onDeleteSession: (id: string) => void;
+  onRenameSession: (id: string, title: string) => void;
+  onBrowseLocalSessions: () => void;
+  running: boolean;
 }
 
 export type SettingsTab =
@@ -84,7 +88,19 @@ export function SettingsDrawer({
   initialTab,
   onResumeSession,
   onDeleteSession,
+  onRenameSession,
+  onBrowseLocalSessions,
+  running,
 }: SettingsDrawerProps) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeButton.current?.focus();
+    return () => {
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
   const { translate, ...dragHandlers } = useDialogDrag<HTMLElement>();
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? "appearance");
   const { mode, setMode, accentColor, setAccentColor, fontSize, setFontSize } = useThemeStore();
@@ -149,7 +165,7 @@ export function SettingsDrawer({
             <SettingsIcon size={16} />
             设置
           </div>
-          <button className="chip" aria-label="关闭设置" onClick={onClose}>
+          <button type="button" className="chip" ref={closeButton} aria-label="关闭设置" onClick={onClose}>
             <X size={14} />
           </button>
         </header>
@@ -166,6 +182,8 @@ export function SettingsDrawer({
                     className={`settings-nav__item${
                       activeTab === item.id ? " active" : ""
                     }`}
+                    type="button"
+                    aria-current={activeTab === item.id ? "page" : undefined}
                     onClick={() => setActiveTab(item.id)}
                   >
                     {item.icon}
@@ -223,11 +241,11 @@ export function SettingsDrawer({
             {activeTab === "sessions" && (
               <Suspense fallback={<SettingsPanelFallback />}>
                 <SessionsPanel
-                  onResume={(path) => {
-                    onResumeSession?.(path);
-                    onClose();
-                  }}
-                  onDelete={(path) => onDeleteSession?.(path)}
+                  running={running}
+                  onResume={onResumeSession}
+                  onDelete={onDeleteSession}
+                  onRename={onRenameSession}
+                  onBrowseLocal={onBrowseLocalSessions}
                 />
               </Suspense>
             )}
@@ -294,6 +312,7 @@ function AppearanceSettings({
   setFontSize: (f: any) => void;
 }) {
   const [customColor, setCustomColor] = useState(accentColor);
+  const validColor = /^#[0-9a-f]{6}$/i.test(customColor.trim());
 
   return (
     <div>
@@ -340,7 +359,7 @@ function AppearanceSettings({
               key={color.value}
               className={`color-swatch ${accentColor === color.value ? "color-swatch--active" : ""}`}
               style={{ background: color.value }}
-              onClick={() => setAccentColor(color.value)}
+              onClick={() => { setAccentColor(color.value); setCustomColor(color.value); }}
               title={color.name}
             />
           ))}
@@ -350,7 +369,8 @@ function AppearanceSettings({
         <div className="flex items-center gap-2 mt-3">
           <input
             type="color"
-            value={customColor}
+            aria-label="选取主题色"
+            value={validColor ? customColor.trim() : accentColor}
             onChange={(e) => setCustomColor(e.target.value)}
             className="w-8 h-8 rounded cursor-pointer"
             style={{ border: "1px solid var(--border)" }}
@@ -359,7 +379,9 @@ function AppearanceSettings({
             type="text"
             value={customColor}
             onChange={(e) => setCustomColor(e.target.value)}
-            onBlur={() => setAccentColor(customColor)}
+            aria-label="主题色十六进制值"
+            aria-invalid={!validColor}
+            placeholder="#d97757"
             className="flex-1 px-2 py-1 rounded text-xs"
             style={{ 
               background: "var(--bg)", 
@@ -370,7 +392,8 @@ function AppearanceSettings({
           />
           <button 
             className="chip"
-            onClick={() => setAccentColor(customColor)}
+            disabled={!validColor}
+            onClick={() => setAccentColor(customColor.trim())}
           >
             应用
           </button>
@@ -401,14 +424,15 @@ function AppearanceSettings({
 
 function ShortcutsSettings() {
   const shortcuts = [
-    { keys: "Ctrl+K", desc: "打开命令面板" },
-    { keys: "Ctrl+O", desc: "打开文件夹" },
-    { keys: "Ctrl+Shift+N", desc: "新建会话" },
-    { keys: "Ctrl+,", desc: "打开设置" },
+    { keys: "Ctrl / ⌘ + K", desc: "打开命令面板" },
+    { keys: "Ctrl / ⌘ + N", desc: "新建会话" },
+    { keys: "Ctrl / ⌘ + B", desc: "折叠或展开侧栏" },
+    { keys: "Ctrl / ⌘ + Shift + L", desc: "打开或关闭设置" },
+    { keys: "Ctrl / ⌘ + Shift + T", desc: "切换浅色与深色主题" },
     { keys: "Enter", desc: "发送消息" },
-    { keys: "Shift+Tab", desc: "切换模式 (Normal → Plan → Yolo)" },
-    { keys: "Tab", desc: "在斜杠菜单中选择" },
-    { keys: "Escape", desc: "关闭弹窗/菜单" },
+    { keys: "Shift + Enter", desc: "输入换行" },
+    { keys: "Tab", desc: "选中斜杠菜单中的命令" },
+    { keys: "Escape", desc: "关闭弹窗或菜单" },
   ];
 
   return (
@@ -451,7 +475,7 @@ function AboutSettings() {
             I
           </div>
           <h2 className="text-lg font-semibold mb-1">IntentLoom</h2>
-          <p style={{ color: "var(--fg-faint)", fontSize: 13 }}>版本 0.1.0</p>
+          <p style={{ color: "var(--fg-faint)", fontSize: 13 }}>版本 {version}</p>
         </div>
       </div>
 

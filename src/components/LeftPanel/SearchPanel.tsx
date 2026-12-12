@@ -1,71 +1,80 @@
-import { useCallback, useState } from "react";
-import { Search as SearchIcon } from "lucide-react";
-import { invoke } from "../../lib/tauri";
+import { useRef, useState } from "react";
+import { Search } from "lucide-react";
+import { invoke } from "@/lib/tauri";
+import { useProjectStore } from "@/stores/useProjectStore";
 
-// `SearchPanel` used to live at the bottom of ReasonixApp.tsx and was
-// only reachable through the right-panel slide-in. It now lives in
-// its own file so the Settings drawer can `React.lazy()` it under
-// the "搜索" tab. The component is self-contained: it calls the
-// Tauri `search_code` command directly and renders the raw result
-// list. A workspace picker would be a nice future addition but the
-// current Tauri command already accepts an empty `cwd` and falls
-// back to the active session's working directory, so we mirror that
-// behaviour here.
-
-interface SearchHit {
-  file: string;
-  line: number;
-  preview?: string;
+interface SearchResults {
+  hits: { file: string; line: number; preview: string }[];
+  limited: boolean;
 }
 
 export function SearchPanel() {
+  const projects = useProjectStore((state) => state.projects);
+  const selected = useProjectStore((state) => state.selectedProjectId);
+  const [projectId, setProjectId] = useState(selected ?? "");
+  const project = projects.find((item) => item.id === projectId) ?? projects[0];
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<SearchHit[]>([]);
+  const [result, setResult] = useState<SearchResults>();
+  const [error, setError] = useState("");
   const [searching, setSearching] = useState(false);
+  const revision = useRef(0);
 
-  const handleSearch = useCallback(async () => {
-    if (!query.trim()) return;
+  function clearResult() {
+    revision.current += 1;
+    setError("");
+    setResult(undefined);
+  }
+
+  async function search() {
+    if (!query.trim() || !project || searching) return;
+    const id = ++revision.current;
     setSearching(true);
+    setError("");
+    setResult(undefined);
     try {
-      const res = await invoke<SearchHit[]>("search_code", {
-        query,
-        cwd: "",
-      });
-      setResults(res);
-    } catch {
-      setResults([]);
+      const response = await invoke<SearchResults>("search_code", { query: query.trim(), dirPath: project.path });
+      if (id === revision.current) setResult(response);
+    } catch (reason) {
+      if (id === revision.current) setError(String(reason));
     } finally {
       setSearching(false);
     }
-  }, [query]);
+  }
 
   return (
-    <div className="search-panel">
-      <div className="search-panel__bar">
-        <input
-          className="search-panel__input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-          placeholder="搜索代码..."
-        />
-        <button
-          onClick={handleSearch}
-          disabled={searching}
-          className="chip chip--on"
-        >
-          <SearchIcon size={13} />
-        </button>
-      </div>
-      {results.map((r, i) => (
-        <div key={i} className="search-panel__row">
-          <div className="search-panel__file">{r.file}</div>
-          <div className="search-panel__line">{r.line}</div>
-        </div>
-      ))}
-      {!results.length && query && !searching && (
-        <div className="search-panel__empty">无结果</div>
+    <section className="session-manager" aria-label="项目代码搜索">
+      <header className="session-manager__heading">
+        <div><h2>项目代码搜索</h2><p>按文件内容搜索已添加项目中的文本。</p></div>
+      </header>
+      {project ? (
+        <form className="search-panel__form" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+          <select aria-label="搜索项目" value={project.id} onChange={(event) => { setProjectId(event.target.value); clearResult(); }}>
+            {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          <label className="session-manager__search">
+            <Search size={15} aria-hidden="true" />
+            <input aria-label="搜索代码" type="search" maxLength={256} value={query} onChange={(event) => { setQuery(event.target.value); clearResult(); }} placeholder="输入要查找的文本" />
+          </label>
+          <button type="submit" className="chip" disabled={!query.trim() || searching}>{searching ? "搜索中…" : "搜索"}</button>
+        </form>
+      ) : <p className="session-manager__note">请先在项目工作台添加一个项目目录。</p>}
+      {error && <p role="alert" className="session-manager__note">搜索失败，{error}</p>}
+      {result && (
+        <>
+          <p role="status" className="session-manager__note">
+            {result.hits.length ? `${result.hits.length} 条匹配` : "没有匹配的文本"}
+            {result.limited && " · 已达到扫描上限，可缩小搜索范围"}
+          </p>
+          <ul className="search-panel__results">
+            {result.hits.map((hit) => (
+              <li className="search-panel__row" key={`${hit.file}:${hit.line}`}>
+                <strong title={hit.file}>{hit.file}:{hit.line}</strong>
+                <code>{hit.preview}</code>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-    </div>
+    </section>
   );
 }

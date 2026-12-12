@@ -57,7 +57,6 @@ import { useApp } from "../context/AppContext";
 import { useThemeContext } from "../context/ThemeContext";
 import { AgentIcon } from "../components/AgentIcon";
 import * as api from "../lib/tauri";
-import { applyTextSize } from "../lib/textScale";
 import { getErrorMessage } from "../lib/error";
 import type { AppUpdateInfo } from "../lib/tauri";
 import type { Theme } from "../hooks/useTheme";
@@ -162,7 +161,7 @@ function AgentGroupDnd({ items, sensors, dragLabel, onDragEnd, renderAgentCard }
 
 export function Settings() {
   const { t, i18n } = useTranslation();
-  const { tools, presets, refreshTools, openHelp } = useApp();
+  const { tools, presets, refreshTools, openHelp, textSize, setTextSize } = useApp();
   const [togglingTools, setTogglingTools] = useState<Set<string>>(new Set());
   const { theme, setTheme } = useThemeContext();
   const [syncMode, setSyncMode] = useState("symlink");
@@ -189,7 +188,6 @@ export function Settings() {
   const [gitRemoteDisconnecting, setGitRemoteDisconnecting] = useState(false);
   const [proxyInput, setProxyInput] = useState("");
   const [proxySaving, setProxySaving] = useState(false);
-  const [textSize, setTextSize] = useState("default");
   const [autoUpdateInterval, setAutoUpdateInterval] = useState("off");
   const [autoUpdateApply, setAutoUpdateApply] = useState("off");
   const [autoUpdateLastRun, setAutoUpdateLastRun] = useState<string | null>(null);
@@ -337,7 +335,6 @@ export function Settings() {
       const normalized = (v ?? "true").trim().toLowerCase();
       setShowTrayIcon(!(normalized === "false" || normalized === "0" || normalized === "no" || normalized === "off"));
     });
-    api.getSettings("text_size").then((v) => { if (v) { setTextSize(v); applyTextSize(v); } });
     api.getSettings("auto_update_check_interval").then((v) => { if (v) setAutoUpdateInterval(v); });
     api.getSettings("auto_update_apply").then((v) => { if (v) setAutoUpdateApply(v); });
     // The `skills-auto-updated` listener may populate this concurrently, so
@@ -427,7 +424,6 @@ export function Settings() {
 
   const handleTextSizeChange = (size: string) => {
     setTextSize(size);
-    applyTextSize(size);
     api.setSettings("text_size", size);
   };
 
