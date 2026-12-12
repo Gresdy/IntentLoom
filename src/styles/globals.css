@@ -428,6 +428,7 @@ body {
 }
 
 .topbar {
+  container-type: inline-size;
   height: var(--topbar-h);
   min-height: var(--topbar-h);
   border-bottom: 1px solid var(--border);
@@ -2318,7 +2319,13 @@ body {
   padding: 20px;
 }
 
+.topbar__spacer {
+  flex: 1;
+  min-width: 0;
+}
+
 .topbar__right {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -2471,6 +2478,29 @@ body {
   color: var(--fg-faint);
 }
 
+@container (max-width: 900px) {
+  .agent-tabs {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .agent-tab {
+    flex: none;
+    padding-inline: 8px;
+  }
+
+  .agent-tab__badge { display: none; }
+}
+
+@container (max-width: 660px) {
+  .topbar__spacer { display: none; }
+  .topbar__right { margin-left: auto; }
+  .agent-tab { gap: 0; padding-inline: 4px; }
+  .agent-tabs__divider { margin-inline: 2px; }
+  .agent-tabs .agent-tab .agent-tab__label { display: none; }
+}
+
 /* ═══════════════════════════════════════════
    10. Loom Panel — the right "weaving" column
    ═══════════════════════════════════════════ */
@@ -2479,6 +2509,7 @@ body {
    inline style from ReasonixApp; the inner .loom-panel fills 100%
    so the drag handle in between is the only thing controlling size. */
 .loom-panel-wrapper {
+  max-width: 33vw;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;

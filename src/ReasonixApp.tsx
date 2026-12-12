@@ -678,6 +678,7 @@ export const ReasonixApp: React.FC = () => {
                     }
                     onClick={() => handleAgentSwitch(agent.id)}
                     title={tooltip}
+                    aria-label={tooltip}
                     aria-pressed={isActive}
                     aria-disabled={agent.disabled || unavailable ? "true" : undefined}
                   >
@@ -1066,7 +1067,7 @@ export const ReasonixApp: React.FC = () => {
           setLoomPanelWidth((w) => Math.min(520, Math.max(240, w + delta)))
         }
       />
-      <div className="loom-panel-wrapper" data-tour="loom" style={{ width: loomPanelWidth, minWidth: loomPanelWidth }}>
+      <div className="loom-panel-wrapper" data-tour="loom" style={{ width: loomPanelWidth }}>
         <LoomPanel />
       </div>
         </>
