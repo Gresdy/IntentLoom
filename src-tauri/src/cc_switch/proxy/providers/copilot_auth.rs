@@ -200,6 +200,8 @@ pub struct CopilotModel {
     pub vendor: String,
     /// 是否在模型选择器中显示
     pub model_picker_enabled: bool,
+    #[serde(default)]
+    pub supported_endpoints: Vec<String>,
 }
 
 /// Copilot Models API 响应
@@ -215,6 +217,8 @@ struct CopilotModelsResponseItem {
     name: String,
     vendor: String,
     model_picker_enabled: bool,
+    #[serde(default)]
+    supported_endpoints: Vec<String>,
 }
 
 /// Copilot 认证错误
@@ -861,6 +865,7 @@ impl CopilotAuthManager {
                 name: m.name,
                 vendor: m.vendor,
                 model_picker_enabled: m.model_picker_enabled,
+                supported_endpoints: m.supported_endpoints,
             })
             .collect();
 
@@ -1726,12 +1731,14 @@ mod tests {
                         name: "GPT-5.4".to_string(),
                         vendor: "OpenAI".to_string(),
                         model_picker_enabled: true,
+                        supported_endpoints: Vec::new(),
                     },
                     CopilotModel {
                         id: "claude-sonnet-4".to_string(),
                         name: "Claude Sonnet 4".to_string(),
                         vendor: "Anthropic".to_string(),
                         model_picker_enabled: true,
+                        supported_endpoints: Vec::new(),
                     },
                 ],
             );

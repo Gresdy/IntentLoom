@@ -530,6 +530,16 @@ pub async fn skills_add_project(
         if !project_path.is_dir() {
             return Err(AppError::invalid_input("Directory does not exist"));
         }
+        let project_path = project_path.canonicalize()?;
+        let _lock = crate::skills::core::repo_lock::RepoLock::acquire_foreground("register project")
+            .map_err(AppError::db)?;
+        for project in store.get_all_projects().map_err(AppError::db)? {
+            if project.workspace_type == "project"
+                && Path::new(&project.path).canonicalize().ok().as_ref() == Some(&project_path)
+            {
+                return Err(AppError::invalid_input(format!("项目已登记：{}", project.name)));
+            }
+        }
         let claude_dir = project_path.join(".claude");
         let skills_dir = claude_dir.join("skills");
         let disabled_dir = claude_dir.join("skills-disabled");
@@ -547,7 +557,7 @@ pub async fn skills_add_project(
         let record = ProjectRecord {
             id: uuid::Uuid::new_v4().to_string(),
             name,
-            path: path.clone(),
+            path: project_path.to_string_lossy().into_owned(),
             workspace_type: "project".to_string(),
             linked_agent_key: None,
             linked_agent_name: None,
@@ -938,6 +948,10 @@ pub async fn export_skill_to_project(
             .map_err(AppError::db)?
             .ok_or_else(|| AppError::not_found("Workspace not found"))?;
 
+        if !Path::new(&project.path).is_dir() {
+            return Err(AppError::not_found("项目目录已不存在"));
+        }
+
         let skill = store
             .get_skill_by_id(&skill_id)
             .map_err(AppError::db)?
@@ -975,11 +989,16 @@ pub async fn export_skill_to_project(
             filtered
         };
 
+        let mut target_paths = std::collections::HashSet::new();
         for agent_key in &agent_keys {
             let (skills_root, disabled_root) =
                 resolve_agent_skills_roots(&store, &project, agent_key)
                     .ok_or_else(|| AppError::not_found(format!("Unknown agent: {}", agent_key)))?;
             let target_dir = skills_root.join(&dir_name);
+            let resolved = skills_root.canonicalize().unwrap_or_else(|_| skills_root.clone()).join(&dir_name);
+            if !target_paths.insert(resolved) {
+                return Err(AppError::invalid_input("多个 Agent 指向同一个 Skill 目标目录"));
+            }
 
             if target_dir.strip_prefix(&skills_root).is_err() {
                 return Err(AppError::invalid_input("Invalid skill directory path"));

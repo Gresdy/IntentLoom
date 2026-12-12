@@ -420,7 +420,7 @@ export function Settings() {
   };
 
   const handleLanguageChange = (lng: string) => {
-    localStorage.setItem("language", lng);
+    localStorage.setItem("intentloom.skills.language", lng);
     i18n.changeLanguage(lng);
     api.setSettings("language", lng);
   };

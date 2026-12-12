@@ -176,7 +176,7 @@ export function SettingsDrawer({
             ))}
           </nav>
 
-          <div className={`settings-content${activeTab === "model" ? " settings-content--model" : ""}`}>
+          <div className={`settings-content${activeTab === "model" || activeTab === "skills" ? " settings-content--model" : ""}`}>
             {activeTab === "appearance" && (
               <AppearanceSettings
                 mode={mode}

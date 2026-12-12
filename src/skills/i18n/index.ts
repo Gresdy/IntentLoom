@@ -1,11 +1,12 @@
-import i18n from "i18next";
-import { initReactI18next } from "react-i18next";
+import { createInstance } from "i18next";
+import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
 import { getSettings } from "../lib/tauri";
 import zh from "./zh.json";
 import zhTW from "./zh-TW.json";
 import en from "./en.json";
 
-const LANGUAGE_STORAGE_KEY = "language";
+const i18n = createInstance();
+const LANGUAGE_STORAGE_KEY = "intentloom.skills.language";
 const SUPPORTED_LANGUAGES = ["zh", "zh-TW", "en"] as const;
 type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
 
@@ -14,7 +15,7 @@ function isSupportedLanguage(lang: string | null): lang is SupportedLanguage {
 }
 
 function getStoredLanguage(): SupportedLanguage | null {
-  const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
+  const stored = safeStorageGet(LANGUAGE_STORAGE_KEY) ?? safeStorageGet("language");
   return isSupportedLanguage(stored) ? stored : null;
 }
 
@@ -25,9 +26,9 @@ export const i18nReady = (async () => {
     ? savedLanguage
     : storedLanguage || "zh";
 
-  localStorage.setItem(LANGUAGE_STORAGE_KEY, lng);
+  safeStorageSet(LANGUAGE_STORAGE_KEY, lng);
 
-  await i18n.use(initReactI18next).init({
+  await i18n.init({
     resources: {
       zh: { translation: zh },
       "zh-TW": { translation: zhTW },

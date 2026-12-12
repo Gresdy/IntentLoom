@@ -57,6 +57,8 @@ export interface SkillToolToggle {
   installed: boolean;
   globally_enabled: boolean;
   enabled: boolean;
+  deployed: boolean;
+  active_preset: boolean;
 }
 
 export interface SkillDocument {

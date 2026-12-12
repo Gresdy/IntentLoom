@@ -9,7 +9,7 @@
  *   - Two columns: left = at-a-glance skill overview (counts + status),
  *     right = the active tab's content.
  */
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AppProvider, useApp } from "@/skills/context/AppContext";
 import { toast } from "sonner";
 import { ThemeProvider } from "@/skills/context/ThemeContext";
@@ -19,6 +19,9 @@ import { Dashboard } from "@/skills/views/Dashboard";
 import { Settings } from "@/skills/views/Settings";
 import { applyTextSize } from "@/skills/lib/textScale";
 import { useThemeStore } from "@/stores/useThemeStore";
+import { I18nextProvider } from "react-i18next";
+import skillsI18n from "@/skills/i18n";
+import { SettingsPanelBoundary } from "@/components/layout/SettingsPanelBoundary";
 import { Sparkles, Library, Download, ChartLine, Cog, HardDrive } from "lucide-react";
 // Scoped design-token bridge from the migrated skills-manager.
 import "@/skills/index.css";
@@ -32,56 +35,6 @@ const TAB_ITEMS: { id: SkillsTab; label: string; icon: ReactNode }[] = [
   { id: "settings", label: "设置", icon: <Cog size={14} /> },
 ];
 
-function Overview() {
-  // Pure presentational overview derived from current AppContext state.
-  // No new IPC — just re-uses the same data the migrated views already
-  // load, so the numbers stay in sync without extra requests.
-  const { tools, managedSkills, projects } = useApp() as any;
-  const enabledTools = useMemo(
-    () => (Array.isArray(tools) ? tools.filter((t: any) => t?.enabled).length : 0),
-    [tools],
-  );
-  const installed = managedSkills?.length ?? 0;
-  const needsUpdate = useMemo(
-    () => (Array.isArray(managedSkills) ? managedSkills.filter((s: any) => s?.update_status && s.update_status !== "up_to_date").length : 0),
-    [managedSkills],
-  );
-  const projectsCount = Array.isArray(projects) ? projects.length : 0;
-
-  const cells = [
-    { label: "已安装", value: installed, hint: "已管理的 Skills" },
-    { label: "待更新", value: needsUpdate, hint: "可升级版本" },
-    { label: "可用 Agent", value: enabledTools, hint: "已启用的目标" },
-    { label: "项目", value: projectsCount, hint: "关联工程" },
-  ];
-
-  return (
-    <div className="flex h-full flex-col gap-3 p-4">
-      <div className="grid grid-cols-2 gap-2">
-        {cells.map((c) => (
-          <div
-            key={c.label}
-            className="rounded-lg border border-border-subtle bg-bg-soft p-3"
-          >
-            <div className="text-[10px] uppercase tracking-wider text-fg-faint">
-              {c.label}
-            </div>
-            <div className="mt-0.5 text-xl font-semibold tabular-nums text-fg">
-              {c.value}
-            </div>
-            <div className="text-[11px] text-fg-faint">{c.hint}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-auto flex items-center gap-2 rounded-md border border-border-subtle bg-bg-soft px-3 py-2 text-[11px] text-fg-faint">
-        <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
-        Skills 服务已就绪 — 切换上方 tab 管理、浏览或配置。
-      </div>
-    </div>
-  );
-}
-
 function SkillsContent() {
   const [tab, setTab] = useState<SkillsTab>("library");
   const [scanning, setScanning] = useState(false);
@@ -90,8 +43,8 @@ function SkillsContent() {
   // results into the discovered_skills table. AppContext's
   // refreshManagedSkills is called after to make the new skills appear.
   // Older builds without this wiring simply degrade to "no button".
-  const app = useApp() as any;
-  const refreshManagedSkills = app.refreshManagedSkills;
+  const app = useApp();
+  const { appError, refreshAppData, refreshManagedSkills } = app;
   const scanLocalSkills = app.scanLocalSkills as
     | (() => Promise<{ tools_scanned: number; skills_found: number }>)
     | undefined;
@@ -137,12 +90,12 @@ function SkillsContent() {
   return (
     <div className="skills-scope flex h-full w-full flex-col bg-bg text-fg">
       {/* Header — uniform chip row, only the active one is filled */}
-      <div className="flex items-center gap-1.5 border-b border-border-subtle bg-bg-soft px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border-subtle bg-bg-soft px-3 py-2">
         <div className="mr-2 flex items-center gap-1.5 pl-0.5 text-sm font-semibold text-fg">
           <Sparkles size={14} className="ilo-fg-accent" />
           Skills
         </div>
-        <div className="ml-1 flex flex-1 items-center gap-1">
+        <div className="ml-1 flex flex-1 flex-wrap items-center gap-1">
           {TAB_ITEMS.map((t) => {
             const active = tab === t.id;
             return (
@@ -175,13 +128,11 @@ function SkillsContent() {
         </div>
       </div>
 
-      {/* Two columns: left = overview, right = active tab content */}
-      <div className="grid min-h-0 flex-1 grid-cols-[260px_1fr] overflow-hidden">
-        <aside className="border-r border-border-subtle bg-bg-elev/50 overflow-y-auto">
-          <Overview />
-        </aside>
-        <main className="min-w-0 overflow-y-auto">{view}</main>
-      </div>
+      {appError && <div role="alert" className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-4 py-2">
+        <span>{appError}</span>
+        <button type="button" className="chip" onClick={() => void refreshAppData()}>重试</button>
+      </div>}
+      <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{view}</main>
     </div>
   );
 }
@@ -189,10 +140,14 @@ function SkillsContent() {
 export function SkillsManager() {
   useThemeStore((s) => s.mode);
   return (
+    <SettingsPanelBoundary title="Skills">
+    <I18nextProvider i18n={skillsI18n}>
     <ThemeProvider>
       <AppProvider>
         <SkillsContent />
       </AppProvider>
     </ThemeProvider>
+    </I18nextProvider>
+    </SettingsPanelBoundary>
   );
 }

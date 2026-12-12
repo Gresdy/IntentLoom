@@ -215,13 +215,17 @@ function SkillDetailPanelContent({
     key: toggle.tool,
     displayName: toggle.display_name,
     enabled: toggle.enabled,
+    deployed: toggle.deployed,
+    retryDeployment: toggle.active_preset && toggle.enabled && !toggle.deployed,
     isAvailable: toggle.installed && toggle.globally_enabled,
     disabled: !toggle.installed || !toggle.globally_enabled,
     badgeLabel: !toggle.installed
       ? t("mySkills.agentToggleNotInstalled")
       : !toggle.globally_enabled
         ? t("mySkills.agentToggleDisabledGlobally")
-        : null,
+        : toggle.enabled && !toggle.deployed
+          ? t("mySkills.agentTogglePending")
+          : null,
   }));
 
   const meta = (

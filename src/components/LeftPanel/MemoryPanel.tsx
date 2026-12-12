@@ -66,7 +66,7 @@ export function MemoryPanel() {
     <div hidden={view !== "brain"}><div className="memory-panel">
     <section className="memory-list" aria-label="记忆列表">
       <div className="memory-toolbar">
-        <label><Search size={15} /><input aria-label="搜索记忆" placeholder="搜索记忆" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+        <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索记忆" placeholder="搜索记忆" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <button type="button" onClick={() => select({ id: crypto.randomUUID(), title: "", body: "" })}><Plus size={15} /> 新建</button>
       </div>
       <select className="memory-category-filter" aria-label="筛选记忆分类" value={category} onChange={(event) => setCategory(event.target.value as MemoryCategory | "")}>
@@ -76,7 +76,8 @@ export function MemoryPanel() {
       <ul>
         {visible.map((memory) => <li key={memory.id}>
           <button type="button" aria-pressed={draft?.id === memory.id} onClick={() => select(memory)}>
-            <strong>{memory.title}</strong><small>{MEMORY_CATEGORIES[memory.category ?? "other"]} · {memory.body}</small>
+            <span className="memory-row-icon" aria-hidden="true"><Brain size={16} /></span>
+            <span className="memory-row-text"><strong>{memory.title}</strong><small>{MEMORY_CATEGORIES[memory.category ?? "other"]} · {memory.body}</small></span>
           </button>
         </li>)}
       </ul>
@@ -111,8 +112,9 @@ export function MemoryPanel() {
       </div>
       {feedback && <p role={writeFailed ? "alert" : "status"}>{feedback}</p>}
     </form> : <div className="memory-empty">
-      <Brain size={28} aria-hidden="true" />
-      <p>保存常用偏好、项目约定或需要长期保留的笔记。</p>
+      <span className="memory-empty-icon"><Brain size={24} aria-hidden="true" /></span>
+      <h2>{memories.length ? "选择一条记忆" : "建立你的第一条记忆"}</h2>
+      <p>{memories.length ? "查看和编辑已保存的内容。" : "新建一条笔记，或从本地 Agent 来源提取。"}</p>
       {feedback && <p role="status">{feedback}</p>}
     </div>}
     </div></div>

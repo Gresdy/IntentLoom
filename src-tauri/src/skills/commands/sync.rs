@@ -20,6 +20,8 @@ pub struct SkillToolToggleDto {
     pub installed: bool,
     pub globally_enabled: bool,
     pub enabled: bool,
+    pub deployed: bool,
+    pub active_preset: bool,
 }
 
 fn disabled_tools(store: &SkillStore) -> Vec<String> {
@@ -196,6 +198,15 @@ pub async fn get_skill_tool_toggles(
             .map(|toggle| (toggle.tool, toggle.enabled))
             .collect();
 
+        let active_preset = store.get_active_scenario_id().map_err(AppError::db)?
+            .as_deref() == Some(preset_id.as_str());
+        let deployed_tools: std::collections::HashSet<_> = store
+            .get_targets_for_skill(&skill_id).map_err(AppError::db)?
+            .into_iter()
+            .filter(|target| target.status == "ok" && PathBuf::from(&target.target_path).join("SKILL.md").is_file())
+            .map(|target| target.tool)
+            .collect();
+
         Ok(all_adapters
             .into_iter()
             .map(|adapter| {
@@ -212,6 +223,8 @@ pub async fn get_skill_tool_toggles(
                     display_name: adapter.display_name.clone(),
                     installed: adapter.is_installed(),
                     globally_enabled,
+                    deployed: deployed_tools.contains(&adapter.key),
+                    active_preset,
                 }
             })
             .collect())

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileText, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { FileText, MessageSquare, Plus, RefreshCw, Search } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { sessionsApi } from "@cc-switch/lib/api/sessions";
 import type { SessionMessage } from "@cc-switch/types";
@@ -22,7 +22,7 @@ const agentNames: Record<string, string> = {
 export const agentName = (id: string) => agentNames[id] ?? id;
 
 type SourceKind = "sessions" | "files";
-type Source = { id: string; kind: SourceKind; agent: string; path: string; title: string; project?: string };
+type Source = { id: string; kind: SourceKind; agent: string; path: string; title: string; project?: string; location?: string };
 type MemoryFile = { agent: string; name: string; path: string };
 type LoadResult<T> = { value?: T; error?: string };
 const PAGE_SIZE = 50;
@@ -68,7 +68,8 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
       (files) => {
         if (current) setFileList({ value: files.map((file) => ({
           id: JSON.stringify([file.agent, file.path]), kind: "files", agent: file.agent,
-          title: file.name, path: file.path,
+          title: file.name.split(/[\\/]/).pop() || file.name,
+          location: file.name.split(/[\\/]/).slice(0, -1).join("/"), path: file.path,
         })) });
       },
       (error) => { if (current) setFileList({ error: String(error) }); },
@@ -121,12 +122,13 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
         <button type="button" aria-label="刷新来源" title="刷新来源" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={15} /></button>
       </div>
       <div className="memory-source-filters">
-        <input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+        <label className="memory-search"><Search size={15} aria-hidden="true" /><input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></label>
         <select aria-label="筛选 Agent" value={agent} onChange={(event) => { setAgent(event.target.value); setPage(1); }}>
           <option value="">全部 Agent</option>
           {Object.entries(agentNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
         </select>
       </div>
+      {items.value && <p className="memory-list-count">{filtered.length} {kind === "files" ? "个文件" : "条会话"}</p>}
       {items.error ? <p role="alert">{items.error}</p> : !items.value ? <p role="status">正在读取本机来源…</p> :
         !filtered.length ? <p>没有匹配的来源</p> : <ul>
           {filtered.slice(0, page * PAGE_SIZE).map((source) => <li key={source.id}>
@@ -137,14 +139,19 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
               setSuggestionsOnly(false);
               setSelected(source);
             }}>
-              <strong>{source.title}</strong><small>{agentName(source.agent)}{source.project && ` · ${source.project}`}</small>
+              <span className="memory-row-icon" aria-hidden="true">{source.kind === "files" ? <FileText size={16} /> : <MessageSquare size={16} />}</span>
+              <span className="memory-row-text"><strong>{source.title}</strong><small>{[agentName(source.agent), source.location || source.project].filter(Boolean).join(" · ")}</small></span>
             </button>
           </li>)}
         </ul>}
       {filtered.length > page * PAGE_SIZE && <button type="button" onClick={() => setPage((value) => value + 1)}>加载更多来源</button>}
     </section>
     {selected ? <section className="memory-editor memory-source-detail" aria-label="来源内容">
-      <header><h2>{selected.title}</h2><p title={selected.path}>{agentName(selected.agent)} · {selected.project ?? selected.path}</p></header>
+      <header className="memory-reader-heading">
+        <span className="memory-reader-agent">{agentName(selected.agent)}</span>
+        <h2>{selected.title}</h2>
+        <p title={selected.path}>{selected.project || selected.path}</p>
+      </header>
       {detail.error ? <p role="alert">{detail.error}</p> : detail.value === undefined ? <p role="status">正在读取内容…</p> :
         typeof detail.value === "string" ? <>
           {detail.value.trim() && <button type="button" onClick={() => {
@@ -165,6 +172,10 @@ export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDra
           </article>)}
           {visibleMessages.length > messagePage * PAGE_SIZE && <button type="button" onClick={() => setMessagePage((value) => value + 1)}>加载更多消息</button>}
         </>}
-    </section> : <div className="memory-empty"><FileText size={28} aria-hidden="true" /><p>选择一条会话或记忆文件，查看内容并提取长期记忆。</p></div>}
+    </section> : <div className="memory-empty">
+      <span className="memory-empty-icon"><FileText size={24} aria-hidden="true" /></span>
+      <h2>选择一个来源</h2>
+      <p>打开左侧的会话或文件，再把有用的内容保存为记忆。</p>
+    </div>}
   </div>;
 }

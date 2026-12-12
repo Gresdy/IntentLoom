@@ -8,6 +8,8 @@ export interface AgentToggleItem {
   key: string;
   displayName: string;
   enabled: boolean;
+  deployed?: boolean;
+  retryDeployment?: boolean;
   isAvailable: boolean;
   disabled?: boolean;
   badgeLabel?: string | null;
@@ -31,7 +33,7 @@ export function AgentToggleSection({
 
   const availableItems = items.filter((item) => item.isAvailable);
   const unavailableItems = items.filter((item) => !item.isAvailable);
-  const enabledAvailableCount = availableItems.filter((item) => item.enabled).length;
+  const enabledAvailableCount = availableItems.filter((item) => item.enabled && (item.deployed ?? true)).length;
 
   return (
     <div className={cn("rounded-xl border border-border-subtle", className)}>
@@ -103,7 +105,7 @@ function AgentToggle({
   return (
     <button
       type="button"
-      onClick={() => onToggle(item.key, !item.enabled)}
+      onClick={() => onToggle(item.key, item.retryDeployment || !item.enabled)}
       disabled={disabled}
       className={cn(
         "flex w-full items-center gap-2 rounded-[6px] border px-2 py-1.5 text-left text-[12px] transition-colors",
@@ -116,7 +118,7 @@ function AgentToggle({
       <span className="shrink-0">
         {loading ? (
           <Loader2 className="h-3.5 w-3.5 animate-spin text-muted" />
-        ) : item.enabled ? (
+        ) : item.enabled && (item.deployed ?? true) ? (
           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
         ) : (
           <Circle className="h-3.5 w-3.5 text-muted" />

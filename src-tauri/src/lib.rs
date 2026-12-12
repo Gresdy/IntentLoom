@@ -71,6 +71,10 @@ pub fn run() {
             app.manage(cc_switch::commands::SkillServiceState(std::sync::Arc::new(
                 cc_switch::SkillService::new(),
             )));
+            match skills::app_state::initialize_cli_store() {
+                Ok(store) => { app.manage(store); }
+                Err(error) => log::error!("IntentLoom Skills 初始化失败: {error:#}"),
+            }
             let config_dir = cc_switch::config::get_app_config_dir();
             app.manage(cc_switch::commands::CopilotAuthState(std::sync::Arc::new(
                 tokio::sync::RwLock::new(cc_switch::proxy::providers::copilot_auth::CopilotAuthManager::new(config_dir.clone())),

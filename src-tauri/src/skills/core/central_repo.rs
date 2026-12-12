@@ -58,14 +58,14 @@ struct RepoPathConfig {
 
 fn default_base_dir() -> PathBuf {
     dirs::home_dir()
-        .expect("Cannot determine home directory")
-        .join(".skills-manager")
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(".intentloom").join("skills")
 }
 
 fn config_file_path() -> PathBuf {
     dirs::config_dir()
         .unwrap_or_else(default_base_dir)
-        .join("skills-manager")
+        .join("intentloom-skills")
         .join(CONFIG_FILE_NAME)
 }
 

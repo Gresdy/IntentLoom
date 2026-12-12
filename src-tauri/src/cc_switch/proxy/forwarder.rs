@@ -2070,7 +2070,7 @@ impl RequestForwarder {
         let model = body.get("model").and_then(|value| value.as_str());
         if let Some(model_id) = model {
             if self
-                .is_copilot_openai_vendor_model(provider, model_id)
+                .copilot_model_uses_responses(provider, model_id)
                 .await
             {
                 return "openai_responses".to_string();
@@ -2123,7 +2123,7 @@ impl RequestForwarder {
         }
     }
 
-    async fn is_copilot_openai_vendor_model(&self, provider: &Provider, model_id: &str) -> bool {
+    async fn copilot_model_uses_responses(&self, provider: &Provider, model_id: &str) -> bool {
         let Some(app_handle) = &self.app_handle else {
             log::debug!("[Copilot] AppHandle unavailable, fallback to chat/completions");
             return false;
@@ -2136,27 +2136,24 @@ impl RequestForwarder {
             .as_ref()
             .and_then(|m| m.managed_account_id_for("github_copilot"));
 
-        let vendor_result = match account_id.as_deref() {
-            Some(id) => {
-                copilot_auth
-                    .get_model_vendor_for_account(id, model_id)
-                    .await
-            }
-            None => copilot_auth.get_model_vendor(model_id).await,
+        let models = match account_id.as_deref() {
+            Some(id) => copilot_auth.fetch_models_for_account(id).await,
+            None => copilot_auth.fetch_models().await,
         };
-
-        match vendor_result {
-            Ok(Some(vendor)) => vendor.eq_ignore_ascii_case("openai"),
-            Ok(None) => {
-                log::debug!(
-                    "[Copilot] Model vendor unavailable for {model_id}, fallback to chat/completions"
-                );
-                false
-            }
+        match models {
+            Ok(models) => models.iter().find(|model| model.id == model_id).is_some_and(|model| {
+                let supports = |paths: &[&str]| model.supported_endpoints.iter().any(|endpoint| {
+                    let path = endpoint.split('?').next().unwrap_or("").trim_end_matches('/');
+                    paths.iter().any(|allowed| path.eq_ignore_ascii_case(allowed))
+                });
+                if supports(&["/responses", "/v1/responses"]) {
+                    return true;
+                }
+                !supports(&["/chat/completions", "/v1/chat/completions"])
+                    && model.vendor.eq_ignore_ascii_case("openai")
+            }),
             Err(err) => {
-                log::warn!(
-                    "[Copilot] Failed to resolve model vendor for {model_id}, fallback to chat/completions: {err}"
-                );
+                log::warn!("[Copilot] Failed to resolve model transport for {model_id}: {err}");
                 false
             }
         }

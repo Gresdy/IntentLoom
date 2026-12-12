@@ -4,7 +4,7 @@ import * as api from "../lib/tauri";
 export type Theme = "light" | "dark" | "system";
 export type ResolvedTheme = "light" | "dark";
 
-const STORAGE_KEY = "theme";
+const STORAGE_KEY = "intentloom.skills.theme";
 
 function getSystemTheme(): ResolvedTheme {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
@@ -26,7 +26,7 @@ export function useTheme() {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (stored === "light" || stored === "dark" || stored === "system")
       return stored;
-    return "dark";
+    return "system";
   });
 
   const resolvedTheme: ResolvedTheme =
@@ -53,7 +53,7 @@ export function useTheme() {
         setThemeState(v);
         localStorage.setItem(STORAGE_KEY, v);
       }
-    });
+    }).catch(console.error);
   }, []);
 
   const setTheme = useCallback((next: Theme) => {

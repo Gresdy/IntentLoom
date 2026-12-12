@@ -1,6 +1,8 @@
 import React, { Suspense, lazy, useEffect } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
-import "@cc-switch/i18n";
+import ccSwitchI18n from "@cc-switch/i18n";
+import { I18nextProvider } from "react-i18next";
+import { SettingsPanelBoundary } from "./SettingsPanelBoundary";
 import { queryClient as ccSwitchQueryClient } from "@cc-switch/lib/query/queryClient";
 import { ThemeProvider } from "@cc-switch/components/theme-provider";
 import { Toaster } from "@cc-switch/components/ui/sonner";
@@ -38,6 +40,7 @@ function CCSwitchBootstrap() {
   }, []);
 
   return (
+    <I18nextProvider i18n={ccSwitchI18n}>
     <QueryClientProvider client={ccSwitchQueryClient}>
       <ThemeProvider defaultTheme="system" storageKey="intentloom-cc-switch-theme">
         <UpdateProvider>
@@ -48,6 +51,7 @@ function CCSwitchBootstrap() {
         </UpdateProvider>
       </ThemeProvider>
     </QueryClientProvider>
+    </I18nextProvider>
   );
 }
 
@@ -95,7 +99,7 @@ function CCSplash() {
  * cc-switch frontend hits the Rust module of the same name.
  */
 export function ModelPanel(): React.ReactElement {
-  return <CCSwitchBootstrap />;
+  return <SettingsPanelBoundary title="供应商管理"><CCSwitchBootstrap /></SettingsPanelBoundary>;
 }
 
 export default ModelPanel;
