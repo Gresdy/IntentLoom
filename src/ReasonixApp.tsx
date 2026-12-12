@@ -1,4 +1,4 @@
-import { useCallback, useState, useEffect, useMemo, useRef, Suspense, Fragment } from "react";
+import { useCallback, useState, useEffect, useMemo, useRef, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   SquarePen, History, Settings, Command, Moon, Sun, Bot, PanelLeftClose, PanelLeftOpen,
@@ -644,7 +644,7 @@ export const ReasonixApp: React.FC = () => {
         <header className="topbar">
           {/* Agent Tabs */}
           <div className="agent-tabs">
-            {ALL_AGENTS.map((agent, index) => {
+            {ALL_AGENTS.map((agent) => {
               const unavailable = isUnavailable(agent.id);
               const isActive = currentApp === agent.id;
               // A tab is "checking" only when (a) it is the
@@ -671,11 +671,8 @@ export const ReasonixApp: React.FC = () => {
                 ? `${agent.label} (${readiness.error})`
                 : agent.label;
               return (
-                <Fragment key={agent.id}>
-                  {index > 0 && (
-                    <span className="agent-tabs__divider" aria-hidden="true" />
-                  )}
-                  <button
+                <button
+                    key={agent.id}
                     className={
                       `agent-tab${isActive ? " active" : ""}` +
                       (agent.disabled ? " agent-tab--disabled" : "") +
@@ -700,8 +697,7 @@ export const ReasonixApp: React.FC = () => {
                     {!agent.disabled && unavailable && (
                       <span className="agent-tab__badge agent-tab__badge--missing">未安装</span>
                     )}
-                  </button>
-                </Fragment>
+                </button>
               );
             })}
           </div>

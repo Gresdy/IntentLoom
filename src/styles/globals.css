@@ -2367,143 +2367,70 @@ body {
 .agent-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 0;
-  padding: 0;
-  background: transparent;
-  border: none;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px;
 }
-.agent-tabs__divider {
-  width: 1px;
-  height: 16px;
-  margin: 0 4px;
-  background: var(--border);
-  flex: 0 0 auto;
-}
+
 .agent-tab {
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 6px;
+  gap: 0;
   height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: none;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
   color: var(--fg-dim);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  font-family: inherit;
   white-space: nowrap;
-  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease;
 }
-.agent-tab:hover {
-  color: var(--fg);
-  background: var(--bg-elev);
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.10),
-    0 8px 20px rgba(0, 0, 0, 0.10);
-}
+
+.agent-tab:hover { background: var(--bg-soft); color: var(--fg); }
 .agent-tab.active {
   background: var(--bg-elev);
+  border-color: var(--border);
   color: var(--fg);
-  box-shadow:
-    0 2px 4px rgba(0, 0, 0, 0.10),
-    0 8px 20px rgba(0, 0, 0, 0.10);
 }
-.agent-tab.active:hover {
-  background: var(--bg-elev);
-}
-.agent-tab__icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  color: inherit;
-  flex: 0 0 auto;
-}
+.agent-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.agent-tab__icon { display: grid; place-items: center; flex: none; width: 20px; height: 22px; }
 .agent-tab__label {
-  /* The label is hidden by default (collapsed) and only revealed
-     when the user hovers or when the tab is active. Width animates
-     so the pill grows smoothly rather than jumping. */
   max-width: 0;
   overflow: hidden;
-  white-space: nowrap;
   opacity: 0;
-  margin-left: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  line-height: 1;
-  transition: max-width 0.18s ease, opacity 0.12s ease, margin-left 0.18s ease;
+  transition: max-width 200ms ease, opacity 150ms ease, margin-inline-start 200ms ease;
 }
-.agent-tab:hover .agent-tab__label,
-.agent-tab.active .agent-tab__label {
-  max-width: 140px;
-  opacity: 1;
-  margin-left: 6px;
-}
-.agent-tab--disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.agent-tab--unavailable {
-  /* Phase 1.5: a CLI is reported as missing by `list_agents`. Tabs in
-     this state still render so the user can see the surface exists,
-     but the click is rejected by `handleAgentSwitch`. Visually we
-     keep the same flat treatment but dim it slightly. */
-  opacity: 0.55;
-}
-.agent-tab--disabled:hover {
-  /* Disabled tabs deliberately don't show the hover lift — they're
-     not actionable, so the hover affordance would lie. */
-  color: var(--fg-dim);
-  background: transparent;
-  box-shadow: none;
-  transform: none;
-}
+.agent-tab.active .agent-tab__label { max-width: 145px; opacity: 1; margin-inline-start: 6px; }
+.agent-tab--disabled, .agent-tab--unavailable { cursor: not-allowed; }
+.agent-tab--unavailable .agent-tab__icon, .agent-tab--disabled .agent-tab__icon { opacity: .6; }
 .agent-tab__badge {
+  margin-inline-start: 5px;
+  padding: 1px 4px;
+  border-radius: 4px;
   font-size: 9px;
-  padding: 0 4px;
-  border-radius: 3px;
+  color: var(--fg-dim);
   background: var(--bg-soft);
-  color: var(--fg-faint);
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  margin-left: 2px;
 }
 .agent-tab__badge--missing {
-  /* Distinct from "开发中" — these CLIs *could* run if installed. */
-  color: #d97757;
-  background: rgba(217, 119, 87, 0.12);
-  border: 1px solid rgba(217, 119, 87, 0.3);
-}
-.agent-tab.active .agent-tab__badge {
-  background: var(--bg-soft);
-  color: var(--fg-faint);
-}
-
-@container (max-width: 900px) {
-  .agent-tabs {
-    min-width: 0;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .agent-tab {
-    flex: none;
-    padding-inline: 8px;
-  }
-
-  .agent-tab__badge { display: none; }
+  color: var(--fg);
+  background: color-mix(in srgb, #d97757 23%, var(--bg));
 }
 
 @container (max-width: 660px) {
   .topbar__spacer { display: none; }
   .topbar__right { margin-left: auto; }
-  .agent-tab { gap: 0; padding-inline: 4px; }
-  .agent-tabs__divider { margin-inline: 2px; }
-  .agent-tabs .agent-tab .agent-tab__label { display: none; }
+  .agent-tab { padding-inline: 5px; }
+  .agent-tab.active .agent-tab__label { max-width: 0; opacity: 0; margin-inline-start: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-tab, .agent-tab__label { transition: none; }
 }
 
 /* ═══════════════════════════════════════════
