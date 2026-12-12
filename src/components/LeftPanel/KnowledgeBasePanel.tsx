@@ -44,7 +44,7 @@ export function KnowledgeBasePanel() {
     ingestingDocId,
     searching,
     asking,
-    lastCitations,
+    lastResult,
     askHistory,
     error,
     loadBases,
@@ -56,6 +56,7 @@ export function KnowledgeBasePanel() {
     ingestDocument,
     deleteDocument,
     ask,
+    search,
     clearAsk,
   } = useKnowledgeBaseStore();
   const addToast = useToastStore((s) => s.addToast);
@@ -82,6 +83,10 @@ export function KnowledgeBasePanel() {
     [bases, activeKbId],
   );
   const activeDocs = activeKbId ? (documentsByKb[activeKbId] ?? []) : [];
+  const visibleResult = lastResult?.kbId === activeKbId && lastResult.mode === tab ? lastResult : null;
+  const lastCitations = visibleResult?.citations ?? [];
+  const prompt = visibleResult?.prompt;
+  const activeHistory = askHistory.filter((entry) => entry.kbId === activeKbId);
 
   useEffect(() => {
     void loadBases();
@@ -161,14 +166,17 @@ export function KnowledgeBasePanel() {
     }
   };
 
-  const handleAsk = async () => {
-    if (!activeKb) return;
+  const runKnowledgeQuery = async () => {
+    if (!activeKb || asking || searching) return;
     const q = question.trim();
     if (!q) return;
     try {
-      await ask(activeKb.id, q);
+      if (tab === "search") await search(activeKb.id, q);
+      else await ask(activeKb.id, q);
     } catch (e) {
-      addToast({ type: "error", message: `检索失败：${e}` });
+      if (useKnowledgeBaseStore.getState().activeKbId === activeKb.id) {
+        addToast({ type: "error", message: `检索失败：${e}` });
+      }
     }
   };
 
@@ -345,12 +353,14 @@ export function KnowledgeBasePanel() {
                 <button
                   className={`chip${tab === "ask" ? " chip--on" : ""}`}
                   onClick={() => setTab("ask")}
+                  aria-pressed={tab === "ask"}
                 >
                   问答
                 </button>
                 <button
                   className={`chip${tab === "search" ? " chip--on" : ""}`}
                   onClick={() => setTab("search")}
+                  aria-pressed={tab === "search"}
                 >
                   检索
                 </button>
@@ -373,14 +383,19 @@ export function KnowledgeBasePanel() {
                   将使用 {activeKb.embedModel}（{activeKb.provider}）
                 </span>
                 <div className="kb-ask__actions">
-                  {lastCitations.length > 0 && (
+                  {visibleResult && (
                     <button className="chip" onClick={clearAsk}>
                       清空
                     </button>
                   )}
+                  {prompt && (
+                    <button type="button" className="chip" onClick={() => void handleCopyPrompt(prompt)}>
+                      复制 RAG prompt
+                    </button>
+                  )}
                   <button
                     className="chip chip--on"
-                    onClick={handleAsk}
+                    onClick={() => void runKnowledgeQuery()}
                     disabled={asking || searching || !question.trim()}
                   >
                     {asking || searching ? (
@@ -416,12 +431,16 @@ export function KnowledgeBasePanel() {
                 </div>
               )}
 
+              {visibleResult && lastCitations.length === 0 && (
+                <p className="kb-empty" role="status">没有匹配的文档片段</p>
+              )}
+
               {lastCitations.length === 0 &&
-                askHistory.length > 0 &&
+                activeHistory.length > 0 &&
                 tab === "ask" && (
                 <div className="kb-history">
                   <div className="kb-citations__head">最近问答</div>
-                  {askHistory.slice(0, 5).map((h) => (
+                  {activeHistory.slice(0, 5).map((h) => (
                     <div key={h.id} className="kb-history__row">
                       <div className="kb-history__q">{h.question}</div>
                       <button

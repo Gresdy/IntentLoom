@@ -34,8 +34,12 @@ interface KnowledgeBaseState {
   ingestingDocId: string | null;
   searching: boolean;
   asking: boolean;
-  lastCitations: KbCitation[];
-  lastPrompt: string;
+  lastResult: {
+    kbId: string;
+    mode: "ask" | "search";
+    citations: KbCitation[];
+    prompt?: string;
+  } | null;
   askHistory: AskHistoryEntry[];
   error: string | null;
 
@@ -90,8 +94,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   ingestingDocId: null,
   searching: false,
   asking: false,
-  lastCitations: [],
-  lastPrompt: "",
+  lastResult: null,
   askHistory: [],
   error: null,
 
@@ -109,7 +112,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
     }
   },
 
-  setActiveKb: (id) => set({ activeKbId: id }),
+  setActiveKb: (id) => set({ activeKbId: id, error: null }),
 
   createBase: async (input) => {
     const kb = await invoke<KnowledgeBase>("create_knowledge_base", input);
@@ -133,6 +136,8 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
         bases: remaining,
         documentsByKb: nextDocs,
         activeKbId: s.activeKbId === id ? (remaining[0]?.id ?? null) : s.activeKbId,
+        askHistory: s.askHistory.filter((entry) => entry.kbId !== id),
+        lastResult: s.lastResult?.kbId === id ? null : s.lastResult,
       };
     });
   },
@@ -184,23 +189,23 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   },
 
   search: async (kbId, query, topK) => {
-    set({ searching: true, error: null });
+    set({ searching: true, lastResult: null, error: null });
     try {
       const citations = await invoke<KbCitation[]>("kb_search", {
         kbId,
         query,
         topK,
       });
-      set({ searching: false, lastCitations: citations });
+      set({ searching: false, lastResult: { kbId, mode: "search", citations } });
       return citations;
     } catch (e) {
-      set({ error: String(e), searching: false });
+      set((state) => ({ error: state.activeKbId === kbId ? String(e) : state.error, searching: false }));
       throw e;
     }
   },
 
   ask: async (kbId, question, topK) => {
-    set({ asking: true, error: null });
+    set({ asking: true, lastResult: null, error: null });
     try {
       const result = await invoke<KbAskResult>("kb_ask", { kbId, question, topK });
       set((s) => {
@@ -215,17 +220,16 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
         const history = [entry, ...s.askHistory].slice(0, MAX_ASK_HISTORY);
         return {
           asking: false,
-          lastPrompt: result.prompt,
-          lastCitations: result.citations,
+          lastResult: { kbId, mode: "ask", citations: result.citations, prompt: result.prompt },
           askHistory: history,
         };
       });
       return result;
     } catch (e) {
-      set({ error: String(e), asking: false });
+      set((state) => ({ error: state.activeKbId === kbId ? String(e) : state.error, asking: false }));
       throw e;
     }
   },
 
-  clearAsk: () => set({ lastPrompt: "", lastCitations: [] }),
+  clearAsk: () => set({ lastResult: null }),
 }));

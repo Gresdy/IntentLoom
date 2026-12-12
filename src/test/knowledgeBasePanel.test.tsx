@@ -1,0 +1,49 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { KnowledgeBasePanel } from "@/components/LeftPanel/KnowledgeBasePanel";
+import { useKnowledgeBaseStore } from "@/stores/knowledgeBaseStore";
+
+const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@/lib/tauri", () => ({ invoke }));
+
+it("uses the selected query mode and keeps answers and citations in their own knowledge base", async () => {
+  useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());
+  const bases = [
+    { id: "alpha", name: "Alpha", provider: "test", embedModel: "mock", documentCount: 0, chunkCount: 0 },
+    { id: "beta", name: "Beta", provider: "test", embedModel: "mock", documentCount: 0, chunkCount: 0 },
+  ];
+  const citation = { docId: "doc-1", chunkId: "chunk-1", docName: "Alpha source", ord: 0, score: 0.85, preview: "Alpha only" };
+  let finishSearch: (value: typeof citation[]) => void = () => {};
+  invoke.mockImplementation(async (command: string) => {
+    switch (command) {
+      case "list_knowledge_bases": return bases;
+      case "list_kb_documents": return [];
+      case "kb_ask": return { prompt: "Prompt for Alpha", citations: [citation] };
+      case "kb_search": return new Promise<typeof citation[]>((resolve) => { finishSearch = resolve; });
+      default: throw new Error(`Unexpected command ${command}`);
+    }
+  });
+
+  render(<KnowledgeBasePanel />);
+  const beta = await screen.findByRole("button", { name: /Beta/ });
+  const question = await screen.findByRole("textbox");
+  fireEvent.change(question, { target: { value: "Alpha question" } });
+  fireEvent.click(screen.getByRole("button", { name: "生成 prompt" }));
+  await screen.findByText("Alpha source");
+  expect(screen.getByRole("button", { name: "复制 RAG prompt" })).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("kb_ask", { kbId: "alpha", question: "Alpha question", topK: undefined });
+
+  fireEvent.click(screen.getByRole("button", { name: "检索", pressed: false }));
+  expect(screen.queryByText("Alpha source")).toBeNull();
+  const searchButton = screen.getAllByRole("button", { name: "检索" }).find((element) => !element.hasAttribute("aria-pressed"));
+  expect(searchButton).toBeDefined();
+  fireEvent.click(searchButton!);
+  expect(invoke).toHaveBeenCalledWith("kb_search", { kbId: "alpha", query: "Alpha question", topK: undefined });
+  fireEvent.click(beta);
+  finishSearch([citation]);
+  await waitFor(() => expect(useKnowledgeBaseStore.getState().searching).toBe(false));
+  expect(screen.queryByText("Alpha source")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "问答", pressed: false }));
+  expect(screen.queryByText("最近问答")).toBeNull();
+  expect(screen.queryByRole("button", { name: "复制 RAG prompt" })).toBeNull();
+});
