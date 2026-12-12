@@ -1,0 +1,170 @@
+import { useEffect, useState } from "react";
+import { FileText, MessageSquare, Plus, RefreshCw } from "lucide-react";
+import { invoke } from "@/lib/tauri";
+import { sessionsApi } from "@cc-switch/lib/api/sessions";
+import type { SessionMessage } from "@cc-switch/types";
+
+export const MEMORY_CATEGORIES = {
+  preference: "偏好",
+  personality: "表达与性格",
+  work: "工作与项目",
+  correction: "纠正与约定",
+  other: "其他",
+};
+export type MemoryCategory = keyof typeof MEMORY_CATEGORIES;
+export type MemorySource = { agent: string; title: string; path: string; message?: number };
+export type MemoryDraft = { title: string; body: string; category: MemoryCategory; source: MemorySource };
+
+const agentNames: Record<string, string> = {
+  claude: "Claude Code", codex: "Codex", gemini: "Gemini CLI",
+  opencode: "OpenCode", openclaw: "OpenClaw", hermes: "Hermes",
+};
+export const agentName = (id: string) => agentNames[id] ?? id;
+
+type SourceKind = "sessions" | "files";
+type Source = { id: string; kind: SourceKind; agent: string; path: string; title: string; project?: string };
+type MemoryFile = { agent: string; name: string; path: string };
+type LoadResult<T> = { value?: T; error?: string };
+const PAGE_SIZE = 50;
+
+function suggestedCategory(text: string): MemoryCategory | undefined {
+  if (/以后(?:请|别|不要)|下次(?:请|别|不要)|你(?:刚才|之前).{0,14}(?:错|误)|请(?:始终|记住|不要)|\b(?:always|never|next time)\b/i.test(text)) return "correction";
+  if (/我(?:更)?(?:喜欢|偏好|习惯|希望)|请用(?:中文|英文)|\bI (?:prefer|like|want responses)\b/i.test(text)) return "preference";
+  if (/我的(?:性格|沟通风格)|我(?:是个|是一个|比较)|\bI (?:tend to|am a)\b/i.test(text)) return "personality";
+  if (/我的(?:工作|项目|职责|团队)|我(?:负责|在做|正在开发)|\bI (?:work on|am working on|manage|maintain)\b/i.test(text)) return "work";
+  return undefined;
+}
+
+export function AgentMemorySources({ onCapture }: { onCapture: (draft: MemoryDraft) => void }) {
+  const [kind, setKind] = useState<SourceKind>("sessions");
+  const [sessionList, setSessionList] = useState<LoadResult<Source[]>>({});
+  const [fileList, setFileList] = useState<LoadResult<Source[]>>({});
+  const [agent, setAgent] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState<Source>();
+  const [messagePage, setMessagePage] = useState(1);
+  const [detail, setDetail] = useState<LoadResult<SessionMessage[] | string>>({});
+  const [suggestionsOnly, setSuggestionsOnly] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setSessionList({});
+    setFileList({});
+    sessionsApi.list().then(
+      (sessions) => {
+        if (!current) return;
+        setSessionList({ value: sessions.flatMap((session) => session.sourcePath ? [{
+          id: JSON.stringify([session.providerId, session.sessionId, session.sourcePath]),
+          kind: "sessions", agent: session.providerId, path: session.sourcePath,
+          title: session.title || session.summary || session.sessionId,
+          project: session.projectDir ?? undefined,
+        }] : []) });
+      },
+      (error) => { if (current) setSessionList({ error: String(error) }); },
+    );
+    invoke<MemoryFile[]>("list_agent_memory_files").then(
+      (files) => {
+        if (current) setFileList({ value: files.map((file) => ({
+          id: JSON.stringify([file.agent, file.path]), kind: "files", agent: file.agent,
+          title: file.name, path: file.path,
+        })) });
+      },
+      (error) => { if (current) setFileList({ error: String(error) }); },
+    );
+    return () => { current = false; };
+  }, [revision]);
+
+  useEffect(() => {
+    if (!selected) return;
+    let current = true;
+    setDetail({});
+    const request = selected.kind === "sessions"
+      ? sessionsApi.getMessages(selected.agent, selected.path)
+      : invoke<string>("read_agent_memory_file", { agent: selected.agent, path: selected.path });
+    request.then(
+      (value) => { if (current) setDetail({ value }); },
+      (error) => { if (current) setDetail({ error: String(error) }); },
+    );
+    return () => { current = false; };
+  }, [selected, revision]);
+
+  const items = kind === "sessions" ? sessionList : fileList;
+  const query = search.trim().toLowerCase();
+  const filtered = (items.value ?? []).filter((source) =>
+    (!agent || source.agent === agent) &&
+    (!query || [source.title, source.project, source.path].some((value) => value?.toLowerCase().includes(query))),
+  );
+  const messages = Array.isArray(detail.value) ? detail.value : [];
+  const indexedMessages = messages.map((message, index) => ({
+    message, index,
+    category: message.role === "user" ? suggestedCategory(message.content) : undefined,
+  }));
+  const candidates = indexedMessages.filter(({ category }) => category !== undefined);
+  const visibleMessages = suggestionsOnly ? candidates : indexedMessages;
+
+  function capture(text: string, category: MemoryCategory = "other", index?: number) {
+    if (!selected || !text.trim()) return;
+    const title = text.trim().split(/\r?\n/, 1)[0].slice(0, 80);
+    onCapture({
+      title, body: text, category,
+      source: { agent: selected.agent, title: selected.title, path: selected.path, message: index === undefined ? undefined : index + 1 },
+    });
+  }
+
+  return <div className="memory-panel memory-source-panel">
+    <section className="memory-list" aria-label="Agent 来源列表">
+      <div className="memory-toolbar" role="group" aria-label="来源类型">
+        <button type="button" aria-pressed={kind === "sessions"} onClick={() => { setKind("sessions"); setPage(1); setAgent(""); setSelected(undefined); }}><MessageSquare size={15} /> 会话</button>
+        <button type="button" aria-pressed={kind === "files"} onClick={() => { setKind("files"); setPage(1); setAgent(""); setSelected(undefined); }}><FileText size={15} /> 记忆文件</button>
+        <button type="button" aria-label="刷新来源" title="刷新来源" onClick={() => setRevision((value) => value + 1)}><RefreshCw size={15} /></button>
+      </div>
+      <div className="memory-source-filters">
+        <input aria-label="搜索 Agent 来源" placeholder="搜索标题、路径或项目" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+        <select aria-label="筛选 Agent" value={agent} onChange={(event) => { setAgent(event.target.value); setPage(1); }}>
+          <option value="">全部 Agent</option>
+          {Object.entries(agentNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </div>
+      {items.error ? <p role="alert">{items.error}</p> : !items.value ? <p role="status">正在读取本机来源…</p> :
+        !filtered.length ? <p>没有匹配的来源</p> : <ul>
+          {filtered.slice(0, page * PAGE_SIZE).map((source) => <li key={source.id}>
+            <button type="button" aria-pressed={selected?.id === source.id} title={source.path} onClick={() => {
+              if (source.id === selected?.id) return;
+              setDetail({});
+              setMessagePage(1);
+              setSuggestionsOnly(false);
+              setSelected(source);
+            }}>
+              <strong>{source.title}</strong><small>{agentName(source.agent)}{source.project && ` · ${source.project}`}</small>
+            </button>
+          </li>)}
+        </ul>}
+      {filtered.length > page * PAGE_SIZE && <button type="button" onClick={() => setPage((value) => value + 1)}>加载更多来源</button>}
+    </section>
+    {selected ? <section className="memory-editor memory-source-detail" aria-label="来源内容">
+      <header><h2>{selected.title}</h2><p title={selected.path}>{agentName(selected.agent)} · {selected.project ?? selected.path}</p></header>
+      {detail.error ? <p role="alert">{detail.error}</p> : detail.value === undefined ? <p role="status">正在读取内容…</p> :
+        typeof detail.value === "string" ? <>
+          {detail.value.trim() && <button type="button" onClick={() => {
+            if (typeof detail.value === "string") capture(detail.value);
+          }}><Plus size={14} /> 保存为记忆草稿</button>}
+          <pre>{detail.value || "文件为空"}</pre>
+        </> : <>
+          {candidates.length > 0 && <button type="button" aria-pressed={suggestionsOnly} onClick={() => { setSuggestionsOnly(!suggestionsOnly); setMessagePage(1); }}>
+            {suggestionsOnly ? "显示全部消息" : `查看 ${candidates.length} 条记忆候选`}
+          </button>}
+          {!messages.length && <p>这条会话没有可读取的消息</p>}
+          {visibleMessages.slice(0, messagePage * PAGE_SIZE).map(({ message, index, category }) => <article className="memory-message" key={index}>
+            <header><strong>{message.role === "user" ? "用户" : message.role === "assistant" ? "助手" : message.role} · {index + 1}</strong>
+              {category && <small>{MEMORY_CATEGORIES[category]}</small>}
+              {message.content.trim() && <button type="button" onClick={() => capture(message.content, category, index)}><Plus size={14} /> 提取记忆</button>}
+            </header>
+            <pre>{message.content}</pre>
+          </article>)}
+          {visibleMessages.length > messagePage * PAGE_SIZE && <button type="button" onClick={() => setMessagePage((value) => value + 1)}>加载更多消息</button>}
+        </>}
+    </section> : <div className="memory-empty"><FileText size={28} aria-hidden="true" /><p>选择一条会话或记忆文件，查看内容并提取长期记忆。</p></div>}
+  </div>;
+}

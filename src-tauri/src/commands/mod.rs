@@ -3,6 +3,7 @@ pub mod ai;
 pub mod experts;
 pub mod fs;
 pub mod knowledge;
+pub mod memory;
 pub mod permissions;
 pub mod product_changes;
 pub mod projects;

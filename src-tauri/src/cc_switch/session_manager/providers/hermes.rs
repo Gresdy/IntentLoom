@@ -16,7 +16,7 @@ use super::utils::{
 
 const PROVIDER_ID: &str = "hermes";
 
-fn get_hermes_db_path() -> PathBuf {
+pub(in crate::cc_switch::session_manager) fn get_hermes_db_path() -> PathBuf {
     get_hermes_dir().join("state.db")
 }
 
@@ -271,7 +271,7 @@ pub fn delete_session_sqlite(session_id: &str, source: &str) -> Result<bool, Str
     Ok(deleted > 0)
 }
 
-fn parse_sqlite_source(source: &str) -> Option<(PathBuf, String)> {
+pub(in crate::cc_switch::session_manager) fn parse_sqlite_source(source: &str) -> Option<(PathBuf, String)> {
     let rest = source.strip_prefix("sqlite:")?;
     let hash_pos = rest.rfind('#')?;
     let db_path = PathBuf::from(&rest[..hash_pos]);

@@ -93,22 +93,46 @@ pub fn scan_sessions() -> Vec<SessionMeta> {
 }
 
 pub fn load_messages(provider_id: &str, source_path: &str) -> Result<Vec<SessionMessage>, String> {
-    // SQLite sessions use a "sqlite:" prefixed source_path
-    if provider_id == "opencode" && source_path.starts_with("sqlite:") {
-        return opencode::load_messages_sqlite(source_path);
-    }
-    if provider_id == "hermes" && source_path.starts_with("sqlite:") {
-        return hermes::load_messages_sqlite(source_path);
+    if source_path.starts_with("sqlite:") {
+        let (source, expected) = match provider_id {
+            "opencode" => (
+                opencode::parse_sqlite_source(source_path),
+                opencode::get_opencode_db_path(),
+            ),
+            "hermes" => (
+                hermes::parse_sqlite_source(source_path),
+                hermes::get_hermes_db_path(),
+            ),
+            _ => return Err(format!("Unsupported SQLite provider: {provider_id}")),
+        };
+        let (path, _) = source.ok_or("Invalid SQLite session reference")?;
+        let path = canonicalize_existing_path(&path, "session database")?;
+        if path != canonicalize_existing_path(&expected, "provider database")? {
+            return Err("Session database is outside the configured provider paths".into());
+        }
+        return match provider_id {
+            "opencode" => opencode::load_messages_sqlite(source_path),
+            _ => hermes::load_messages_sqlite(source_path),
+        };
     }
 
-    let path = Path::new(source_path);
+    let path = canonicalize_existing_path(Path::new(source_path), "session source")?;
+    let roots = provider_roots(provider_id)?;
+    if !path.is_file()
+        || !roots
+            .iter()
+            .any(|root| root.canonicalize().is_ok_and(|root| path.starts_with(root)))
+    {
+        return Err("Session source is outside the configured provider paths".into());
+    }
+
     match provider_id {
-        "codex" => codex::load_messages(path),
-        "claude" => claude::load_messages(path),
-        "opencode" => opencode::load_messages(path),
-        "openclaw" => openclaw::load_messages(path),
-        "gemini" => gemini::load_messages(path),
-        "hermes" => hermes::load_messages(path),
+        "codex" => codex::load_messages(&path),
+        "claude" => claude::load_messages(&path),
+        "opencode" => opencode::load_messages(&path),
+        "openclaw" => openclaw::load_messages(&path),
+        "gemini" => gemini::load_messages(&path),
+        "hermes" => hermes::load_messages(&path),
         _ => Err(format!("Unsupported provider: {provider_id}")),
     }
 }

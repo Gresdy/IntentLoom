@@ -390,6 +390,8 @@ pub fn run() {
             cc_switch::commands::workspace::cc_switch_search_daily_memory_files,
             cc_switch::commands::workspace::cc_switch_write_daily_memory_file,
             cc_switch::commands::workspace::cc_switch_write_workspace_file,
+            commands::memory::list_agent_memory_files,
+            commands::memory::read_agent_memory_file,
             // projects / sessions
             commands::sessions::list_sessions,
             commands::sessions::create_session,

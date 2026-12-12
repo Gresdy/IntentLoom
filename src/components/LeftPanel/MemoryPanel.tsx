@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Brain, Plus, Search, Trash2 } from "lucide-react";
 import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
+import { AgentMemorySources, MEMORY_CATEGORIES, agentName, type MemoryCategory, type MemorySource } from "./AgentMemorySources";
 import "./memoryPanel.css";
 
 const STORAGE_KEY = "intentloom.memories";
-type Memory = { id: string; title: string; body: string };
+type Memory = { id: string; title: string; body: string; category?: MemoryCategory; source?: MemorySource };
 
 function loadMemories(): Memory[] {
   try {
@@ -19,6 +20,9 @@ function loadMemories(): Memory[] {
 }
 
 export function MemoryPanel() {
+  const [view, setView] = useState<"brain" | "sources">("brain");
+  const [sourcesOpened, setSourcesOpened] = useState(false);
+  const [category, setCategory] = useState<MemoryCategory | "">("");
   const [memories, setMemories] = useState(loadMemories);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Memory | null>(null);
@@ -26,7 +30,10 @@ export function MemoryPanel() {
   const [feedback, setFeedback] = useState("");
   const [writeFailed, setWriteFailed] = useState(false);
   const search = query.trim().toLowerCase();
-  const visible = memories.filter(({ title, body }) => `${title}\n${body}`.toLowerCase().includes(search));
+  const visible = memories.filter((memory) =>
+    (!category || (memory.category ?? "other") === category) &&
+    [memory.title, memory.body, memory.source?.title].some((value) => value?.toLowerCase().includes(search)),
+  );
 
   function select(memory: Memory | null) {
     setDraft(memory);
@@ -47,16 +54,29 @@ export function MemoryPanel() {
     return success;
   }
 
-  return <div className="memory-panel">
+  return <div className="memory-workspace">
+    <div className="memory-view-switch" role="group" aria-label="记忆视图">
+      <button type="button" aria-pressed={view === "brain"} onClick={() => setView("brain")}><Brain size={16} /> 记忆大脑</button>
+      <button type="button" aria-pressed={view === "sources"} onClick={() => { setSourcesOpened(true); setView("sources"); }}>本地 Agent 来源</button>
+    </div>
+    {sourcesOpened && <div hidden={view !== "sources"}><AgentMemorySources onCapture={(capture) => {
+      select({ id: crypto.randomUUID(), ...capture });
+      setView("brain");
+    }} /></div>}
+    <div hidden={view !== "brain"}><div className="memory-panel">
     <section className="memory-list" aria-label="记忆列表">
       <div className="memory-toolbar">
         <label><Search size={15} /><input aria-label="搜索记忆" placeholder="搜索记忆" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
         <button type="button" onClick={() => select({ id: crypto.randomUUID(), title: "", body: "" })}><Plus size={15} /> 新建</button>
       </div>
+      <select className="memory-category-filter" aria-label="筛选记忆分类" value={category} onChange={(event) => setCategory(event.target.value as MemoryCategory | "")}>
+        <option value="">全部分类</option>
+        {Object.entries(MEMORY_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select>
       <ul>
         {visible.map((memory) => <li key={memory.id}>
           <button type="button" aria-pressed={draft?.id === memory.id} onClick={() => select(memory)}>
-            <strong>{memory.title}</strong><small>{memory.body}</small>
+            <strong>{memory.title}</strong><small>{MEMORY_CATEGORIES[memory.category ?? "other"]} · {memory.body}</small>
           </button>
         </li>)}
       </ul>
@@ -72,6 +92,10 @@ export function MemoryPanel() {
       }
     }}>
       <label>标题<input required maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
+      <label>分类<select value={draft.category ?? "other"} onChange={(event) => setDraft({ ...draft, category: event.target.value as MemoryCategory })}>
+        {Object.entries(MEMORY_CATEGORIES).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+      </select></label>
+      {draft.source && <p className="memory-origin" title={draft.source.path}>来源 · {agentName(draft.source.agent)} · {draft.source.title}{draft.source.message && ` · 消息 ${draft.source.message}`}</p>}
       <label>内容<textarea required value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} /></label>
       <div className="memory-actions">
         <button type="submit" disabled={!draft.title.trim() || !draft.body.trim()}>保存记忆</button>
@@ -91,5 +115,6 @@ export function MemoryPanel() {
       <p>保存常用偏好、项目约定或需要长期保留的笔记。</p>
       {feedback && <p role="status">{feedback}</p>}
     </div>}
+    </div></div>
   </div>;
 }
