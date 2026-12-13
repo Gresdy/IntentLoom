@@ -3,7 +3,7 @@ import {
   Bot, Sparkles, Users, FileCode, Server, MessageSquare, Search as SearchIcon,
   Settings as SettingsIcon, BookOpen,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useThemeStore, ACCENT_COLORS_LIST, FONT_SIZE_OPTIONS } from "../../stores/useThemeStore";
 import { useDialogDrag } from "@/hooks/useDialogDrag";
 import { ModelPanel } from "./ModelPanel";
@@ -195,93 +195,116 @@ export function SettingsDrawer({
           </nav>
 
           <div className={`settings-content${activeTab === "model" || activeTab === "skills" ? " settings-content--model" : ""}`}>
-            {activeTab === "appearance" && (
-              <AppearanceSettings
-                mode={mode}
-                setMode={setMode}
-                accentColor={accentColor}
-                setAccentColor={setAccentColor}
-                fontSize={fontSize}
-                setFontSize={setFontSize}
-              />
-            )}
-
-            {activeTab === "model" && <ModelPanel />}
-
-            {activeTab === "agents" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <AgentsPanel />
-              </Suspense>
-            )}
-
-            {activeTab === "prompts" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <PromptsPanel />
-              </Suspense>
-            )}
-
-            {activeTab === "skills" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <SkillsManager />
-              </Suspense>
-            )}
-
-            {activeTab === "expert" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <ExpertPanel />
-              </Suspense>
-            )}
-
-            {activeTab === "mcp" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <McpPanel />
-              </Suspense>
-            )}
-
-            {activeTab === "sessions" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <SessionsPanel
-                  running={running}
-                  onResume={onResumeSession}
-                  onDelete={onDeleteSession}
-                  onRename={onRenameSession}
-                  onBrowseLocal={onBrowseLocalSessions}
+            <SettingsContentBoundary key={activeTab}>
+              {activeTab === "appearance" && (
+                <AppearanceSettings
+                  mode={mode}
+                  setMode={setMode}
+                  accentColor={accentColor}
+                  setAccentColor={setAccentColor}
+                  fontSize={fontSize}
+                  setFontSize={setFontSize}
                 />
-              </Suspense>
-            )}
+              )}
 
-            {activeTab === "search" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <SearchPanel />
-              </Suspense>
-            )}
+              {activeTab === "model" && <ModelPanel />}
 
-            {activeTab === "knowledge" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <KnowledgeBasePanel />
-              </Suspense>
-            )}
+              {activeTab === "agents" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <AgentsPanel />
+                </Suspense>
+              )}
 
-            {activeTab === "usage" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <UsageDashboard />
-              </Suspense>
-            )}
+              {activeTab === "prompts" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <PromptsPanel />
+                </Suspense>
+              )}
 
-            {activeTab === "logs" && (
-              <Suspense fallback={<SettingsPanelFallback />}>
-                <LogsPanel />
-              </Suspense>
-            )}
+              {activeTab === "skills" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <SkillsManager />
+                </Suspense>
+              )}
 
-            {activeTab === "shortcuts" && <ShortcutsSettings />}
+              {activeTab === "expert" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <ExpertPanel />
+                </Suspense>
+              )}
 
-            {activeTab === "about" && <AboutSettings />}
+              {activeTab === "mcp" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <McpPanel />
+                </Suspense>
+              )}
+
+              {activeTab === "sessions" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <SessionsPanel
+                    running={running}
+                    onResume={onResumeSession}
+                    onDelete={onDeleteSession}
+                    onRename={onRenameSession}
+                    onBrowseLocal={onBrowseLocalSessions}
+                  />
+                </Suspense>
+              )}
+
+              {activeTab === "search" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <SearchPanel />
+                </Suspense>
+              )}
+
+              {activeTab === "knowledge" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <KnowledgeBasePanel />
+                </Suspense>
+              )}
+
+              {activeTab === "usage" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <UsageDashboard />
+                </Suspense>
+              )}
+
+              {activeTab === "logs" && (
+                <Suspense fallback={<SettingsPanelFallback />}>
+                  <LogsPanel />
+                </Suspense>
+              )}
+
+              {activeTab === "shortcuts" && <ShortcutsSettings />}
+
+              {activeTab === "about" && <AboutSettings />}
+            </SettingsContentBoundary>
           </div>
         </div>
       </aside>
     </div>
   );
+}
+
+class SettingsContentBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  render() {
+    if (!this.state.failed) return this.props.children;
+
+    return (
+      <div className="settings-content-error" role="alert">
+        <p>此设置页加载失败。你可以重试或切换到其他设置页。</p>
+        <button type="button" className="chip" onClick={() => this.setState({ failed: false })}>
+          重试
+        </button>
+      </div>
+    );
+  }
 }
 
 function SettingsPanelFallback() {

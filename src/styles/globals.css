@@ -1738,6 +1738,18 @@ body {
 
 .settings-content--model { padding: 0; overflow: hidden; }
 
+.settings-content-error {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  min-height: 240px;
+  padding: 20px;
+  color: var(--fg-dim);
+  text-align: center;
+}
+.settings-content-error p { margin: 0; }
+
 /* ── Settings body content sections ─────────────────────────────────
    The Appearance / Shortcuts / About panes inside the Settings drawer
    are grouped into titled sections. Without these rules each panel
