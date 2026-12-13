@@ -6752,12 +6752,45 @@ body {
    列之间用细分割线分隔，跟 Skills / Experts panel 视觉同源。
    ───────────────────────────────────────────────────────────────────────── */
 
+.kb-viewport {
+  container: knowledge-base / inline-size;
+  height: 100%;
+  min-width: 0;
+  overflow-y: auto;
+}
+
 .kb-root {
   display: grid;
-  grid-template-columns: 220px 1fr 1fr;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-height: 480px;
   gap: 0;
+}
+
+@container knowledge-base (max-width: 760px) {
+  .kb-root {
+    grid-template-columns: minmax(140px, 190px) minmax(0, 1fr);
+    grid-template-rows: minmax(240px, 1fr) minmax(280px, 1fr);
+    min-height: 520px;
+  }
+
+  .kb-root > .kb-col--mid { border-right: none; }
+  .kb-root > .kb-col--right {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--border);
+  }
+}
+
+@container knowledge-base (max-width: 430px) {
+  .kb-root {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(160px, 1fr) minmax(240px, 1fr) minmax(280px, 1fr);
+    min-height: 680px;
+  }
+
+  .kb-root > .kb-col--left { border-right: none; }
+  .kb-root > .kb-col--mid { border-top: 1px solid var(--border); }
 }
 
 .kb-col {
@@ -6966,6 +6999,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .kb-ask__hint {
   font-size: 11px;
@@ -6973,6 +7007,7 @@ body {
 }
 .kb-ask__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 

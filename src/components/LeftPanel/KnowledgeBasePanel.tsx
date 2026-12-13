@@ -184,7 +184,8 @@ export function KnowledgeBasePanel() {
   };
 
   return (
-    <div className="kb-root">
+    <div className="kb-viewport">
+      <div className="kb-root">
       {/* ── 左：KB 列表 ───────────────────────────────────── */}
       <aside className="kb-col kb-col--left">
         <header className="kb-col__head">
@@ -471,6 +472,8 @@ export function KnowledgeBasePanel() {
           <div className="kb-empty kb-empty--center">请先选择知识库</div>
         )}
       </section>
+
+      </div>
 
       {showCreate && (
         <CreateKbModal
