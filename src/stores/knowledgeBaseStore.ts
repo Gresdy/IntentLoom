@@ -36,6 +36,7 @@ interface KnowledgeBaseState {
   activeKbId: string | null;
   documentsByKb: Record<string, KbDocument[]>;
   loadingBases: boolean;
+  baseLoadError: string | null;
   documentLoads: Record<string, DocumentLoad>;
   importingKbId: string | null;
   searching: boolean;
@@ -96,6 +97,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   activeKbId: null,
   documentsByKb: {},
   loadingBases: false,
+  baseLoadError: null,
   documentLoads: {},
   importingKbId: null,
   searching: false,
@@ -105,7 +107,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   error: null,
 
   loadBases: async () => {
-    set({ loadingBases: true, error: null });
+    set({ loadingBases: true, baseLoadError: null });
     try {
       const bases = await invoke<KnowledgeBase[]>("list_knowledge_bases");
       set({ bases, loadingBases: false });
@@ -114,7 +116,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
         set({ activeKbId: bases[0].id });
       }
     } catch (e) {
-      set({ error: String(e), loadingBases: false });
+      set({ baseLoadError: String(e), loadingBases: false });
     }
   },
 

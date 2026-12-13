@@ -108,3 +108,24 @@ it("keeps late document errors in their own library and offers a retry", async (
   expect(await screen.findByText(/暂无文档/)).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("shows an initial library error where it can be retried without a selected library", async () => {
+  useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());
+  let attempts = 0;
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "list_knowledge_bases") {
+      if (++attempts === 1) throw "database unavailable";
+      return [{ id: "recovered", name: "Recovered", documentCount: 0, chunkCount: 0 }];
+    }
+    if (command === "list_kb_documents") return [];
+    throw new Error(command);
+  });
+
+  render(<KnowledgeBasePanel />);
+  expect((await screen.findByRole("alert")).textContent).toContain("database unavailable");
+  expect(screen.queryByText(/还没有知识库/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(await screen.findByRole("button", { name: /Recovered/ })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -39,6 +39,7 @@ export function KnowledgeBasePanel() {
     activeKbId,
     documentsByKb,
     loadingBases,
+    baseLoadError,
     documentLoads,
     importingKbId,
     searching,
@@ -205,7 +206,13 @@ export function KnowledgeBasePanel() {
               <Loader2 size={14} className="spin" /> 加载中…
             </div>
           )}
-          {!loadingBases && bases.length === 0 && (
+          {baseLoadError && (
+            <div className="kb-error" role="alert">
+              <AlertCircle size={14} /> 知识库读取失败：{baseLoadError}
+              <button type="button" className="chip" onClick={() => void loadBases()}>重试</button>
+            </div>
+          )}
+          {!loadingBases && !baseLoadError && bases.length === 0 && (
             <div className="kb-empty">还没有知识库，点击右上角 + 创建。</div>
           )}
           {bases.map((kb) => (
