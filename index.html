@@ -14,19 +14,15 @@
         text-align: center;
         font: 16px system-ui, sans-serif;
         color: CanvasText;
-        visibility: hidden;
-        animation: show-startup-recovery 0s 4s forwards;
         color-scheme: light dark;
       }
-      #startup-recovery[data-failed] { animation-delay: 0s; }
       #startup-recovery a { color: LinkText; text-decoration: underline; }
-      @keyframes show-startup-recovery { to { visibility: visible; } }
     </style>
   </head>
   <body>
     <div id="root"></div>
     <section id="startup-recovery" lang="zh-CN" aria-labelledby="startup-title">
-      <h1 id="startup-title">IntentLoom 尚未加载</h1>
+      <h1 id="startup-title">正在打开 IntentLoom</h1>
       <p>如果主界面一直没有出现，可以重新加载应用。</p>
       <a href="./?reload">重新加载</a>
     </section>

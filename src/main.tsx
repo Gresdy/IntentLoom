@@ -16,10 +16,7 @@ if (container) {
   const root = createRoot(container, {
     onUncaughtError(error, info) {
       console.error("IntentLoom renderer failed", error, info.componentStack);
-      if (startupRecovery) {
-        startupRecovery.hidden = false;
-        startupRecovery.dataset.failed = "";
-      }
+      if (startupRecovery) startupRecovery.hidden = false;
     },
   });
   root.render(<Startup />);
