@@ -59,4 +59,5 @@
 ## 打包复查
 
 - v0.1.24 的 macOS、Windows、Linux 构建均成功。GitHub Release 草稿包含 macOS DMG、Windows EXE/MSI、Linux AppImage/DEB/RPM 以及更新清单。清单包含三个系统共九个目标，每个下载地址都指向本版草稿中的现有安装资产，且均有对应签名文件。[v0.1.24 构建](https://github.com/Gresdy/IntentLoom/actions/runs/49061234589)
-- v0.1.25 已生成本地 Apple Silicon DMG。验证了镜像校验和、挂载、包内版本和本地代码签名。前端类型检查、479 项测试以及 Chromium 页面导航、知识库布局和日历交互复测均通过。桌面原生启动尚待复查，实机上已有运行实例，应用使用 macOS 单实例机制。[v0.1.25 构建](https://github.com/Gresdy/IntentLoom/actions/runs/49062438484)
+- v0.1.25 已生成本地 Apple Silicon DMG。验证了镜像校验和、挂载、包内版本和本地代码签名。前端类型检查、479 项测试以及 Chromium 页面导航、知识库布局和日历交互复测均通过。[v0.1.25 构建](https://github.com/Gresdy/IntentLoom/actions/runs/49062438484)
+- 从 v0.1.24 升级至 v0.1.25 后，首次打开出现白屏，应用进程仍在，日志记录数据库已初始化。按 Command+R 恢复。退出并再次启动后，主页面直接加载，设置「关于」显示 v0.1.25，知识库设置可切换和关闭。在原生窗口点击个人工作台「今天」及「上个月」，确认日期筛选随翻月清除。首次启动白屏原因仍待定位。
