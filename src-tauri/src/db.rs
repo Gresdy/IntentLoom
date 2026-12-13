@@ -11,6 +11,13 @@ struct Database {
 
 static DATABASE: std::sync::OnceLock<Database> = std::sync::OnceLock::new();
 
+#[cfg(test)]
+pub(crate) fn init_test_database(dir: &Path) -> Result<()> {
+    DATABASE
+        .set(open_database(dir)?)
+        .map_err(|_| anyhow::anyhow!("Test database already initialized"))
+}
+
 pub fn init() -> Result<()> {
     let dir = dirs::data_local_dir()
         .context("Could not locate the local data directory")?

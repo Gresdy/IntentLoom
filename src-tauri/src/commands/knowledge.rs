@@ -869,6 +869,77 @@ pub async fn kb_ask(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn knowledge_base_import_search_and_recovery() {
+        use axum::{http::StatusCode, routing::post, Json, Router};
+        use serde_json::{json, Value};
+
+        let dir = tempfile::tempdir().unwrap();
+        crate::db::init_test_database(dir.path()).unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route(
+            "/embeddings",
+            post(|Json(body): Json<Value>| async move {
+                let inputs = body["input"].as_array().unwrap();
+                let mut data = Vec::new();
+                for (index, input) in inputs.iter().enumerate().rev() {
+                    let input = input.as_str().unwrap();
+                    if input.contains("Unavailable") {
+                        return Err(StatusCode::SERVICE_UNAVAILABLE);
+                    }
+                    let embedding = if input.contains("Orchid") {
+                        [1, 0]
+                    } else {
+                        [0, 1]
+                    };
+                    data.push(json!({ "index": index, "embedding": embedding }));
+                }
+                Ok(Json(json!({ "data": data })))
+            }),
+        );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let kb = create_knowledge_base(
+            "Local test".into(),
+            None,
+            None,
+            Some(format!("http://{address}")),
+            None,
+            Some("test-embedding".into()),
+            Some(50),
+            Some(0),
+            Some(1),
+        )
+        .await
+        .unwrap();
+        let path = dir.path().join("reference.txt");
+        std::fs::write(&path, "Unavailable").unwrap();
+        let error = ingest_document(&kb, path.clone()).await.unwrap_err();
+        assert!(error.contains("503"), "{error}");
+        let docs = list_kb_documents(kb.id.clone()).await.unwrap();
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].status, "failed");
+        assert!(kb_search(kb.id.clone(), "Orchid".into(), None)
+            .await
+            .unwrap()
+            .is_empty());
+
+        let reference = format!("{}\n\nOrchid care guide", "Granite ".repeat(7));
+        std::fs::write(&path, reference).unwrap();
+        let imported = ingest_document(&kb, path).await.unwrap();
+        assert_eq!(imported.document.status, "ready");
+        assert!(imported.chunk_count > 1);
+        let citations = kb_search(kb.id.clone(), "Orchid".into(), None).await.unwrap();
+        assert_eq!(citations.len(), 1);
+        assert_eq!(citations[0].doc_id, imported.document.id);
+        assert!(citations[0].preview.contains("Orchid care guide"));
+        assert_eq!(citations[0].score, 1.0);
+        assert!(delete_kb_document(imported.document.id).await.unwrap());
+        assert!(kb_search(kb.id, "Orchid".into(), None).await.unwrap().is_empty());
+        server.abort();
+    }
+
     #[test]
     fn embedding_response_preserves_input_alignment() {
         for data in [
