@@ -6,9 +6,30 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/icons/32x32.png" />
     <link rel="apple-touch-icon" href="/icons/128x128.png" />
     <title>IntentLoom</title>
+    <style>
+      #startup-recovery {
+        max-width: 36rem;
+        margin: 15vh auto 0;
+        padding: 1.5rem;
+        text-align: center;
+        font: 16px system-ui, sans-serif;
+        color: CanvasText;
+        visibility: hidden;
+        animation: show-startup-recovery 0s 4s forwards;
+        color-scheme: light dark;
+      }
+      #startup-recovery[data-failed] { animation-delay: 0s; }
+      #startup-recovery a { color: LinkText; text-decoration: underline; }
+      @keyframes show-startup-recovery { to { visibility: visible; } }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <section id="startup-recovery" lang="zh-CN" aria-labelledby="startup-title">
+      <h1 id="startup-title">IntentLoom 尚未加载</h1>
+      <p>如果主界面一直没有出现，可以重新加载应用。</p>
+      <a href="./?reload">重新加载</a>
+    </section>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
