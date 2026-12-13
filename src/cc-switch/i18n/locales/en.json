@@ -2993,6 +2993,7 @@
       "gitSummary": "Files ({{count}}) · Staged on the left, working tree on the right",
       "clean": "Working tree is clean",
       "preview": "File preview",
+      "retryPreview": "Retry preview",
       "closePreview": "Close preview",
       "chooseFile": "Choose a file to preview",
       "openDir": "Open a project folder",

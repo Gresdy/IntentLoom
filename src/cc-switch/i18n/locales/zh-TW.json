@@ -2994,6 +2994,7 @@
       "gitSummary": "{{count}} 個檔案 · 左欄為暫存區，右欄為工作樹",
       "clean": "工作樹沒有變更",
       "preview": "檔案預覽",
+      "retryPreview": "重試預覽",
       "closePreview": "關閉預覽",
       "chooseFile": "選擇檔案以檢視內容",
       "openDir": "開啟專案資料夾",

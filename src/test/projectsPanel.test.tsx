@@ -68,4 +68,25 @@ describe("project workbench", () => {
     expect(screen.queryByRole("button", { name: "latest.md" })).toBeNull();
   });
 
+  it("retries file preview without refreshing the project tree", async () => {
+    let reads = 0;
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "pick_project_directory") return "/projects/archive";
+      if (command === "read_dir") return [{ name: "summary.md", path: "/projects/archive/summary.md", file_type: "file" }];
+      if (command === "read_file") {
+        if (++reads === 1) throw new Error("Temporary read failure");
+        return "Recovered preview";
+      }
+      throw new Error(command);
+    });
+    render(<ProjectsPanel canStartChat onStartChat={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "添加目录" }));
+    fireEvent.click(await screen.findByRole("button", { name: "summary.md" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Temporary read failure");
+    fireEvent.click(screen.getByRole("button", { name: "重试预览" }));
+    expect(await screen.findByText("Recovered preview")).toBeVisible();
+    expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "read_dir")).toHaveLength(1);
+  });
+
 });

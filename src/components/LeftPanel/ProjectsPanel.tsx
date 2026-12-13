@@ -68,6 +68,7 @@ function TreeItem({ node, selected, onSelect, tree }: {
 function FilePreview({ file }: { file: FileNode }) {
   const { t } = useWorkspaceTranslation();
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let active = true;
     void invoke<string>("read_file", { filePath: file.path }).then(
@@ -75,10 +76,16 @@ function FilePreview({ file }: { file: FileNode }) {
       (error) => { if (active) setPreview({ name: file.name, content: String(error), error: true }); },
     );
     return () => { active = false; };
-  }, [file]);
+  }, [file, attempt]);
 
   if (!preview) return <p role="status" className="project-note">{t("project.readingFile")}</p>;
-  if (preview.error) return <p role="alert" className="project-note">{preview.content}</p>;
+  if (preview.error) return <div className="project-note">
+    <p role="alert">{preview.content}</p>
+    <button className="chip" type="button" onClick={() => {
+      setPreview(null);
+      setAttempt((value) => value + 1);
+    }}>{t("project.retryPreview")}</button>
+  </div>;
   return <pre className="project-file-content">{preview.content || t("project.emptyFile")}</pre>;
 }
 

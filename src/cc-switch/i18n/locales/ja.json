@@ -2993,6 +2993,7 @@
       "gitSummary": "{{count}} ファイル · 左列はステージ、右列は作業ツリー",
       "clean": "作業ツリーに変更はありません",
       "preview": "ファイルのプレビュー",
+      "retryPreview": "プレビューを再試行",
       "closePreview": "プレビューを閉じる",
       "chooseFile": "ファイルを選択してプレビュー",
       "openDir": "プロジェクトフォルダーを開く",
