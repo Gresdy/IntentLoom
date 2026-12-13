@@ -20,6 +20,11 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_"],
   build: {
     target: ["es2021", "chrome100", "safari13"],
+    modulePreload: {
+      // A failed HTML preload can keep WebKit from fetching the chunk on startup retry.
+      resolveDependencies: (_, dependencies, { hostType }) =>
+        hostType === "html" ? [] : dependencies,
+    },
     minify: !process.env.TAURI_DEBUG ? "esbuild" : false,
     sourcemap: !!process.env.TAURI_DEBUG,
     rollupOptions: {
