@@ -47,7 +47,10 @@ function ActivityCalendar({ sessions, selected, onSelect }: {
   const today = new Date();
   const firstWeekday = (month.getDay() + 6) % 7;
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
-  const shiftMonth = (step: number) => setMonth((value) => new Date(value.getFullYear(), value.getMonth() + step, 1));
+  const shiftMonth = (step: number) => {
+    setMonth((value) => new Date(value.getFullYear(), value.getMonth() + step, 1));
+    if (selected) onSelect("");
+  };
 
   return <section className="workbench-card workbench-calendar" aria-labelledby="workbench-calendar-title">
     <header className="workbench-heading">
