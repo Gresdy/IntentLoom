@@ -72,6 +72,7 @@ export function KnowledgeBasePanel() {
     | { kind: "doc"; name: string; id: string }
     | null
   >(null);
+  const [deleting, setDeleting] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -114,15 +115,16 @@ export function KnowledgeBasePanel() {
     setPendingDelete({ kind: "kb", name: kb.name, id: kb.id });
   };
 
-  const runDeleteKb = async () => {
-    if (!pendingDelete || pendingDelete.kind !== "kb") return;
-    const id = pendingDelete.id;
-    const name = pendingDelete.name;
+  const runDelete = async (target: NonNullable<typeof pendingDelete>) => {
+    setDeleting(true);
     try {
-      await deleteBase(id);
-      addToast({ type: "success", message: `已删除 ${name}` });
+      if (target.kind === "kb") await deleteBase(target.id);
+      else await deleteDocument(target.id);
+      addToast({ type: "success", message: `已删除 ${target.name}` });
     } catch (e) {
       addToast({ type: "error", message: `删除失败：${e}` });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -148,20 +150,8 @@ export function KnowledgeBasePanel() {
     setPendingDelete({ kind: "doc", name: doc.name, id: doc.id });
   };
 
-  const runDeleteDoc = async () => {
-    if (!pendingDelete || pendingDelete.kind !== "doc") return;
-    const id = pendingDelete.id;
-    const name = pendingDelete.name;
-    try {
-      await deleteDocument(id);
-      addToast({ type: "success", message: `已删除 ${name}` });
-    } catch (e) {
-      addToast({ type: "error", message: `删除失败：${e}` });
-    }
-  };
-
   const runKnowledgeQuery = async () => {
-    if (!activeKb || asking || searching) return;
+    if (!activeKb || asking || searching || deleting) return;
     const q = question.trim();
     if (!q) return;
     try {
@@ -272,6 +262,7 @@ export function KnowledgeBasePanel() {
                   className="chip chip--icon"
                   onClick={() => handleDeleteKb(activeKb)}
                   title="删除知识库"
+                  disabled={asking || searching || deleting}
                 >
                   <Trash2 size={12} />
                 </button>
@@ -331,6 +322,7 @@ export function KnowledgeBasePanel() {
                         className="chip chip--icon"
                         onClick={() => handleDeleteDoc(doc)}
                         title="删除文档"
+                        disabled={asking || searching || deleting}
                       >
                         <Trash2 size={11} />
                       </button>
@@ -403,7 +395,7 @@ export function KnowledgeBasePanel() {
                   <button
                     className="chip chip--on"
                     onClick={() => void runKnowledgeQuery()}
-                    disabled={asking || searching || !question.trim()}
+                    disabled={asking || searching || deleting || !question.trim()}
                   >
                     {asking || searching ? (
                       <Loader2 size={12} className="spin" />
@@ -499,11 +491,8 @@ export function KnowledgeBasePanel() {
       <ConfirmDialog
         isOpen={pendingDelete !== null}
         onClose={() => setPendingDelete(null)}
-        onConfirm={async () => {
-          const kind = pendingDelete?.kind;
-          setPendingDelete(null);
-          if (kind === "kb") await runDeleteKb();
-          else if (kind === "doc") await runDeleteDoc();
+        onConfirm={() => {
+          if (pendingDelete) void runDelete(pendingDelete);
         }}
         title={pendingDelete?.kind === "kb" ? "删除知识库" : "删除文档"}
         message={

@@ -2,9 +2,64 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { KnowledgeBasePanel } from "@/components/LeftPanel/KnowledgeBasePanel";
 import { useKnowledgeBaseStore } from "@/stores/knowledgeBaseStore";
+import { useToastStore } from "@/lib/useToast";
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@/lib/tauri", () => ({ invoke }));
+
+it("keeps canceled documents and clears citations only after deletion succeeds", async () => {
+  useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());
+  const doc = {
+    id: "doc-1", kbId: "alpha", name: "notes.txt", sizeBytes: 10,
+    charCount: 10, chunkCount: 1, status: "ready",
+  };
+  let deleted = false;
+  let deleteAttempts = 0;
+  invoke.mockClear();
+  invoke.mockImplementation(async (command: string) => {
+    switch (command) {
+      case "list_knowledge_bases":
+        return [{ id: "alpha", name: "Alpha", documentCount: deleted ? 0 : 1, chunkCount: deleted ? 0 : 1 }];
+      case "list_kb_documents":
+        return deleted ? [] : [doc];
+      case "kb_ask":
+        return { prompt: "Private notes prompt", citations: [{
+          docId: doc.id, chunkId: "chunk-1", docName: doc.name, ord: 0, score: 1, preview: "Private notes",
+        }] };
+      case "delete_kb_document":
+        if (++deleteAttempts === 1) throw new Error("fixture delete failed");
+        deleted = true;
+        return true;
+      default:
+        throw new Error(command);
+    }
+  });
+
+  render(<KnowledgeBasePanel />);
+  const deleteButton = await screen.findByRole("button", { name: "删除文档" });
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Find notes" } });
+  fireEvent.click(screen.getByRole("button", { name: "生成 prompt" }));
+  await screen.findByRole("button", { name: "复制 RAG prompt" });
+
+  fireEvent.click(deleteButton);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(invoke).not.toHaveBeenCalledWith("delete_kb_document", expect.anything());
+  expect(screen.getByRole("button", { name: "复制 RAG prompt" })).toBeTruthy();
+
+  fireEvent.click(deleteButton);
+  fireEvent.click(screen.getByRole("button", { name: "删除" }));
+  expect(invoke).toHaveBeenCalledWith("delete_kb_document", { docId: doc.id });
+  await waitFor(() => expect(useToastStore.getState().toasts.some(
+    (toast) => toast.message.includes("fixture delete failed"),
+  )).toBe(true));
+  expect(screen.getByRole("button", { name: "复制 RAG prompt" })).toBeTruthy();
+
+  fireEvent.click(deleteButton);
+  fireEvent.click(screen.getByRole("button", { name: "删除" }));
+  await screen.findByText(/暂无文档/);
+  expect(screen.queryByRole("button", { name: "复制 RAG prompt" })).toBeNull();
+  expect(useKnowledgeBaseStore.getState().askHistory).toEqual([]);
+});
 
 it("uses the selected query mode and keeps answers and citations in their own knowledge base", async () => {
   useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());

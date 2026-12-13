@@ -190,6 +190,13 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
 
   deleteDocument: async (docId) => {
     await invoke("delete_kb_document", { docId });
+    set((state) => ({
+      lastResult: state.lastResult?.citations.some((citation) => citation.docId === docId)
+        ? null : state.lastResult,
+      askHistory: state.askHistory.filter(
+        (entry) => !entry.citations.some((citation) => citation.docId === docId),
+      ),
+    }));
     // 找到所属 KB 并刷新
     const all = get().documentsByKb;
     for (const [kbId, docs] of Object.entries(all)) {
