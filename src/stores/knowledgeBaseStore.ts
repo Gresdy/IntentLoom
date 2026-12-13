@@ -29,12 +29,14 @@ type DocumentImportOutcome =
   | { status: "imported"; result: KbIngestResult }
   | { status: "failed"; message: string };
 
+type DocumentLoad = { status: "loading" } | { status: "error"; message: string };
+
 interface KnowledgeBaseState {
   bases: KnowledgeBase[];
   activeKbId: string | null;
   documentsByKb: Record<string, KbDocument[]>;
   loadingBases: boolean;
-  loadingDocs: boolean;
+  documentLoads: Record<string, DocumentLoad>;
   importingKbId: string | null;
   searching: boolean;
   asking: boolean;
@@ -94,7 +96,7 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   activeKbId: null,
   documentsByKb: {},
   loadingBases: false,
-  loadingDocs: false,
+  documentLoads: {},
   importingKbId: null,
   searching: false,
   asking: false,
@@ -135,10 +137,13 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
     set((s) => {
       const nextDocs = { ...s.documentsByKb };
       delete nextDocs[id];
+      const nextLoads = { ...s.documentLoads };
+      delete nextLoads[id];
       const remaining = s.bases.filter((b) => b.id !== id);
       return {
         bases: remaining,
         documentsByKb: nextDocs,
+        documentLoads: nextLoads,
         activeKbId: s.activeKbId === id ? (remaining[0]?.id ?? null) : s.activeKbId,
         askHistory: s.askHistory.filter((entry) => entry.kbId !== id),
         lastResult: s.lastResult?.kbId === id ? null : s.lastResult,
@@ -147,16 +152,21 @@ export const useKnowledgeBaseStore = create<KnowledgeBaseState>((set, get) => ({
   },
 
   loadDocuments: async (kbId) => {
-    set({ loadingDocs: true, error: null });
+    const request: DocumentLoad = { status: "loading" };
+    set((s) => ({ documentLoads: { ...s.documentLoads, [kbId]: request } }));
     try {
       const docs = await invoke<KbDocument[]>("list_kb_documents", { kbId });
-      set((s) => ({
-        documentsByKb: { ...s.documentsByKb, [kbId]: docs },
-        loadingDocs: false,
-      }));
+      set((s) => {
+        if (s.documentLoads[kbId] !== request) return s;
+        const documentLoads = { ...s.documentLoads };
+        delete documentLoads[kbId];
+        return { documentsByKb: { ...s.documentsByKb, [kbId]: docs }, documentLoads };
+      });
       return docs;
-    } catch (e) {
-      set({ error: String(e), loadingDocs: false });
+    } catch (error) {
+      set((s) => s.documentLoads[kbId] !== request ? s : {
+        documentLoads: { ...s.documentLoads, [kbId]: { status: "error", message: String(error) } },
+      });
       return [];
     }
   },

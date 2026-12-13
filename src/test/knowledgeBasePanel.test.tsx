@@ -74,3 +74,37 @@ it("opens the native import for the selected library and shows failed documents"
   expect(invoke).toHaveBeenCalledWith("import_kb_documents", { kbId: "alpha" });
   expect(await screen.findByText("Embedding request failed")).toBeTruthy();
 });
+
+it("keeps late document errors in their own library and offers a retry", async () => {
+  useKnowledgeBaseStore.setState(useKnowledgeBaseStore.getInitialState());
+  let rejectAlpha: (reason: string) => void = () => {};
+  let alphaAttempts = 0;
+  invoke.mockImplementation(async (command: string, args: { kbId?: string } = {}) => {
+    if (command === "list_knowledge_bases") {
+      return ["Alpha", "Beta"].map((name) => ({ id: name.toLowerCase(), name, documentCount: 0, chunkCount: 0 }));
+    }
+    if (command === "list_kb_documents") {
+      if (args.kbId === "alpha" && ++alphaAttempts === 1) {
+        return new Promise((_resolve, reject) => { rejectAlpha = reject; });
+      }
+      if (args.kbId === "alpha" && alphaAttempts === 2) throw "读取失败";
+      return [];
+    }
+    throw new Error(command);
+  });
+
+  render(<KnowledgeBasePanel />);
+  const beta = await screen.findByRole("button", { name: /Beta/ });
+  await screen.findByText("加载文档…");
+  fireEvent.click(beta);
+  rejectAlpha("读取失败");
+  await waitFor(() => expect(useKnowledgeBaseStore.getState().documentLoads.alpha?.status).toBe("error"));
+  expect(screen.queryByRole("alert")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /Alpha/ }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(screen.queryByText(/暂无文档/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(await screen.findByText(/暂无文档/)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

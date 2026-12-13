@@ -39,7 +39,7 @@ export function KnowledgeBasePanel() {
     activeKbId,
     documentsByKb,
     loadingBases,
-    loadingDocs,
+    documentLoads,
     importingKbId,
     searching,
     asking,
@@ -81,7 +81,9 @@ export function KnowledgeBasePanel() {
     () => bases.find((b) => b.id === activeKbId) ?? null,
     [bases, activeKbId],
   );
-  const activeDocs = activeKbId ? (documentsByKb[activeKbId] ?? []) : [];
+  const cachedDocs = activeKbId ? documentsByKb[activeKbId] : undefined;
+  const activeDocs = cachedDocs ?? [];
+  const documentLoad = activeKbId ? documentLoads[activeKbId] : undefined;
   const visibleResult = lastResult?.kbId === activeKbId && lastResult.mode === tab ? lastResult : null;
   const lastCitations = visibleResult?.citations ?? [];
   const prompt = visibleResult?.prompt;
@@ -92,10 +94,10 @@ export function KnowledgeBasePanel() {
   }, [loadBases]);
 
   useEffect(() => {
-    if (activeKbId && !documentsByKb[activeKbId]) {
+    if (activeKbId && !cachedDocs) {
       void loadDocuments(activeKbId);
     }
-  }, [activeKbId, documentsByKb, loadDocuments]);
+  }, [activeKbId, cachedDocs, loadDocuments]);
 
   const handleCreate = async (form: CreateKbForm) => {
     try {
@@ -246,6 +248,7 @@ export function KnowledgeBasePanel() {
                   className="chip chip--icon"
                   onClick={() => activeKbId && loadDocuments(activeKbId)}
                   title="刷新"
+                  disabled={documentLoad?.status === "loading"}
                 >
                   <RefreshCw size={12} />
                 </button>
@@ -267,12 +270,18 @@ export function KnowledgeBasePanel() {
               </div>
             </header>
             <div className="kb-docs">
-              {loadingDocs && activeDocs.length === 0 && (
+              {documentLoad?.status === "loading" && activeDocs.length === 0 && (
                 <div className="kb-empty">
                   <Loader2 size={14} className="spin" /> 加载文档…
                 </div>
               )}
-              {!loadingDocs && activeDocs.length === 0 && (
+              {documentLoad?.status === "error" && (
+                <div className="kb-error" role="alert">
+                  <AlertCircle size={14} /> 文档读取失败：{documentLoad.message}
+                  <button type="button" className="chip" onClick={() => void loadDocuments(activeKb.id)}>重试</button>
+                </div>
+              )}
+              {cachedDocs && !documentLoad && activeDocs.length === 0 && (
                 <div className="kb-empty">
                   暂无文档，点击右上 + 导入 md / txt / pdf / docx / html。
                 </div>
