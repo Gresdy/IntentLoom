@@ -38,9 +38,20 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
+          args: ${{ runner.os == 'macOS' && '--bundles app' || '' }}
           tagName: v__VERSION__
           releaseName: IntentLoom v__VERSION__
           releaseBody: See the assets below to install or update IntentLoom.
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
+
+      - name: Create and upload macOS disk image
+        if: runner.os == 'macOS'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          app=src-tauri/target/release/bundle/macos/IntentLoom.app
+          dmg=$(bash .github/scripts/macos-dmg.sh "$app" src-tauri/target/release/bundle/dmg)
+          version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+          gh release upload "v$version" "$dmg"
