@@ -441,7 +441,38 @@ struct EmbeddingResponse {
 
 #[derive(Deserialize, Debug)]
 struct EmbeddingItem {
+    index: Option<usize>,
     embedding: Vec<f32>,
+}
+
+impl EmbeddingResponse {
+    fn into_input_order(self, input_count: usize) -> Result<Vec<Vec<f32>>, String> {
+        if self.data.len() != input_count {
+            return Err(format!(
+                "embedding count mismatch: expected {input_count}, received {}",
+                self.data.len()
+            ));
+        }
+        if self.data.iter().all(|item| item.index.is_none()) {
+            return Ok(self.data.into_iter().map(|item| item.embedding).collect());
+        }
+
+        let mut ordered = vec![None; input_count];
+        for item in self.data {
+            let index = item.index.ok_or("embedding index missing")?;
+            let slot = ordered
+                .get_mut(index)
+                .ok_or_else(|| format!("embedding index out of range: {index}"))?;
+            if slot.replace(item.embedding).is_some() {
+                return Err(format!("duplicate embedding index: {index}"));
+            }
+        }
+        ordered
+            .into_iter()
+            .enumerate()
+            .map(|(index, slot)| slot.ok_or_else(|| format!("embedding index missing: {index}")))
+            .collect()
+    }
 }
 
 async fn embed_texts(
@@ -480,7 +511,7 @@ async fn embed_texts(
         .json()
         .await
         .map_err(|e| format!("embedding parse: {e}"))?;
-    Ok(parsed.data.into_iter().map(|d| d.embedding).collect())
+    parsed.into_input_order(texts.len())
 }
 
 fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
@@ -678,9 +709,6 @@ async fn write_document_chunks(
         let texts: Vec<String> = batch.iter().map(|chunk| chunk.content.clone()).collect();
         let vectors = embed_texts(&kb.api_base, &kb.api_key, &kb.embed_model, &texts)
             .await.map_err(|error| format!("embedding failed: {error}"))?;
-        if vectors.len() != batch.len() {
-            return Err(format!("embedding 返回数量与切片数不一致 ({} != {})", vectors.len(), batch.len()));
-        }
         let kb_id = kb.id.clone();
         let doc_id = doc_id.to_string();
         let size = batch.len() as i32;
@@ -840,6 +868,35 @@ pub async fn kb_ask(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedding_response_preserves_input_alignment() {
+        for data in [
+            r#"[{"index":1,"embedding":[2.0]},{"index":0,"embedding":[1.0]}]"#,
+            r#"[{"embedding":[1.0]},{"embedding":[2.0]}]"#,
+        ] {
+            let response: EmbeddingResponse =
+                serde_json::from_str(&format!(r#"{{"data":{data}}}"#)).unwrap();
+            assert_eq!(
+                response.into_input_order(2).unwrap(),
+                vec![vec![1.0], vec![2.0]]
+            );
+        }
+    }
+
+    #[test]
+    fn embedding_response_rejects_ambiguous_alignment() {
+        for data in [
+            r#"[{"index":0,"embedding":[1.0]}]"#,
+            r#"[{"index":0,"embedding":[1.0]},{"index":0,"embedding":[2.0]}]"#,
+            r#"[{"index":0,"embedding":[1.0]},{"index":2,"embedding":[2.0]}]"#,
+            r#"[{"index":0,"embedding":[1.0]},{"embedding":[2.0]}]"#,
+        ] {
+            let response: EmbeddingResponse =
+                serde_json::from_str(&format!(r#"{{"data":{data}}}"#)).unwrap();
+            assert!(response.into_input_order(2).is_err(), "{data}");
+        }
+    }
 
     #[test]
     fn fallback_document_reader_reports_invalid_utf8() {
