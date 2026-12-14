@@ -31,7 +31,8 @@ it("creates, persists, edits and filters local presales projects", () => {
 
 it("finds recurring evidence across different projects and reuses it in a draft", () => {
   const rows = [
-    { id: "a", title: "园区甲", nextAction: "安排现场访谈；安排现场访谈。", evidence: { solution: "分级告警" } },
+    { id: "a", title: "园区甲", nextAction: "安排现场访谈；安排现场访谈。", evidence: { solution: "分级告警" },
+      materialReferences: [{ dimension: "solution", text: "分级告警", file: "园区甲复盘.md", line: 4 }] },
     { id: "b", title: "园区乙", nextAction: "安排现场访谈。", evidence: { solution: "分级告警。" } },
     { id: "c", title: "园区丙", nextAction: "准备汇报", evidence: {} },
   ];
@@ -44,6 +45,7 @@ it("finds recurring evidence across different projects and reuses it in a draft"
   expect(patterns.queryByText("准备汇报")).toBeNull();
   fireEvent.click(patterns.getByRole("button", { name: "标准方案" }));
   expect(patterns.getByText("分级告警")).toBeTruthy();
+  expect(patterns.getByText("园区甲 · 园区甲复盘.md 第 4 行")).toBeTruthy();
   fireEvent.click(patterns.getByRole("button", { name: "用于新项目" }));
   const draft = within(screen.getByRole("form", { name: "编辑售前项目" }));
   expect((draft.getByLabelText("标准方案") as HTMLTextAreaElement).value).toBe("分级告警");
@@ -76,6 +78,8 @@ it("links a registered project and reviews material excerpts before saving", asy
     fireEvent.click(screen.getByRole("button", { name: "保存项目" }));
     expect(screen.getByText("关联项目 · 园区交付")).toBeTruthy();
     expect(screen.getByText("材料来源 · 项目复盘.md")).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem("intentloom.presales.opportunities") ?? "[]")[0].materialReferences)
+      .toContainEqual({ dimension: "delivery", text: "联动告警响应小于 30 秒", file: "项目复盘.md", line: 2 });
   } finally {
     useProjectStore.setState({ projects: previous });
     localStorage.removeItem("intentloom.presales.opportunities");

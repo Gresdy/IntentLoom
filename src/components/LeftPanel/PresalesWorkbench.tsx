@@ -15,6 +15,8 @@ const dimensions = [
 ] as const;
 type Stage = typeof stages[number];
 type Dimension = typeof dimensions[number]["key"];
+type MaterialExcerpt = { dimension: Dimension; text: string; line: number };
+type MaterialReference = MaterialExcerpt & { file: string };
 type Opportunity = {
   id: string;
   title: string;
@@ -25,6 +27,7 @@ type Opportunity = {
   reusedPattern?: { dimension: Dimension; text: string; projectIds: string[] };
   projectId?: string;
   materialNames?: string[];
+  materialReferences?: MaterialReference[];
 };
 
 function newOpportunity(): Opportunity {
@@ -43,10 +46,10 @@ const materialHeadings: Record<Dimension, RegExp> = {
   delivery: /验收|交付|上线|复盘/,
 };
 
-function extractMaterial(text: string): Partial<Record<Dimension, string>> {
-  const linesByDimension: Partial<Record<Dimension, string[]>> = {};
+function extractMaterial(text: string): MaterialExcerpt[] {
+  const excerpts: MaterialExcerpt[] = [];
   let current: Dimension | undefined;
-  for (const rawLine of text.split(/\r?\n/)) {
+  for (const [index, rawLine] of text.split(/\r?\n/).entries()) {
     const line = rawLine.trim();
     const heading = /^(?:#{1,6}\s+(.+)|([^：:]{1,25})[：:]\s*)$/.exec(line);
     if (heading) {
@@ -54,14 +57,15 @@ function extractMaterial(text: string): Partial<Record<Dimension, string>> {
       current = dimensions.find(({ key }) => materialHeadings[key].test(title))?.key;
     } else if (current && line) {
       const content = line.replace(/^(?:[-*+]\s+|\d+[.)、]\s*)/, "");
-      (linesByDimension[current] ??= []).push(content);
+      excerpts.push({ dimension: current, text: content, line: index + 1 });
     }
   }
-  return Object.fromEntries(Object.entries(linesByDimension).map(([key, lines]) => [key, lines.join("\n")]));
+  return excerpts;
 }
 
 function collectPatterns(items: Opportunity[], dimension: Dimension) {
-  const entries = new Map<string, { text: string; projects: Map<string, { id: string; title: string }> }>();
+  type Source = { id: string; title: string; references: MaterialReference[] };
+  const entries = new Map<string, { text: string; projects: Map<string, Source> }>();
   for (const item of items) {
     const evidence = item.evidence?.[dimension];
     const notes = [typeof evidence === "string" ? evidence : "", dimension === "planning" ? item.nextAction : ""];
@@ -70,8 +74,17 @@ function collectPatterns(items: Opportunity[], dimension: Dimension) {
       const text = line.trim();
       const key = patternKey(text);
       if (!key || key === reusedKey) continue;
-      const entry = entries.get(key) ?? { text, projects: new Map<string, { id: string; title: string }>() };
-      entry.projects.set(item.projectId ?? item.id, { id: item.id, title: item.title });
+      const entry = entries.get(key) ?? { text, projects: new Map<string, Source>() };
+      const projectKey = item.projectId ?? item.id;
+      const source = entry.projects.get(projectKey) ?? { id: item.id, title: item.title, references: [] };
+      const references = item.materialReferences?.filter((reference) =>
+        reference.dimension === dimension && patternKey(reference.text) === key) ?? [];
+      for (const reference of references) {
+        if (!source.references.some(({ file, line }) => file === reference.file && line === reference.line)) {
+          source.references.push(reference);
+        }
+      }
+      entry.projects.set(projectKey, source);
       entries.set(key, entry);
     }
   }
@@ -115,7 +128,7 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
         throw new Error("请选择不超过 1 MB 的 Markdown 或文本文件。");
       }
       const extracted = extractMaterial(await file.text());
-      if (!Object.keys(extracted).length) {
+      if (!extracted.length) {
         feedback("未找到可归类的内容。材料可使用「需求」「价值」「工作流」「方案」或「验收」作为章节标题。");
         return;
       }
@@ -123,11 +136,19 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
         if (!current || current.id !== draftId) return current;
         const evidence = { ...current.evidence };
         for (const { key } of dimensions) {
-          if (extracted[key]) {
-            evidence[key] = [...new Set([evidence[key], extracted[key]].filter(Boolean).join("\n").split("\n"))].join("\n");
+          const lines = extracted.filter((excerpt) => excerpt.dimension === key).map((excerpt) => excerpt.text);
+          if (lines.length) {
+            evidence[key] = [...new Set([...(evidence[key]?.split("\n") ?? []), ...lines])].join("\n");
           }
         }
-        return { ...current, evidence, materialNames: [...new Set([...(current.materialNames ?? []), file.name])] };
+        const materialReferences = [...(current.materialReferences ?? [])];
+        for (const excerpt of extracted) {
+          if (!materialReferences.some((reference) => reference.file === file.name && reference.line === excerpt.line
+            && reference.dimension === excerpt.dimension && reference.text === excerpt.text)) {
+            materialReferences.push({ ...excerpt, file: file.name });
+          }
+        }
+        return { ...current, evidence, materialReferences, materialNames: [...new Set([...(current.materialNames ?? []), file.name])] };
       });
       feedback("线索已填入草稿，请核对分类和内容后保存。");
     } catch (error) {
@@ -221,6 +242,14 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
         <div>
           <strong>{text}</strong>
           <small>{projects.size} 个来源项目 · {[...projects.values()].map((project) => project.title).join("、")}</small>
+          {[...projects.values()].some((project) => project.references.length > 0) &&
+            <details className="presales-recorded">
+              <summary>查看材料出处</summary>
+              <ul>{[...projects.values()].flatMap(({ id, title, references }) =>
+                references.map(({ file, line }) => <li key={JSON.stringify([id, file, line])}>
+                  {title} · {file} 第 {line} 行
+                </li>))}</ul>
+            </details>}
         </div>
         <button className="chip" type="button" onClick={() => edit({
           ...newOpportunity(),
