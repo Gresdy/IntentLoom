@@ -5,6 +5,7 @@ pub mod fs;
 pub mod knowledge;
 pub mod memory;
 pub mod permissions;
+pub mod presales;
 pub mod product_changes;
 pub mod projects;
 pub mod prompts;

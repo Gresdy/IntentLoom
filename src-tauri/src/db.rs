@@ -18,6 +18,14 @@ pub(crate) fn init_test_database(dir: &Path) -> Result<()> {
         .map_err(|_| anyhow::anyhow!("Test database already initialized"))
 }
 
+#[cfg(test)]
+pub(crate) fn open_test_connection(dir: &Path) -> Result<Connection> {
+    open_database(dir)?
+        .connection
+        .into_inner()
+        .map_err(|_| anyhow::anyhow!("Test database mutex poisoned"))
+}
+
 pub fn init() -> Result<()> {
     let dir = dirs::data_local_dir()
         .context("Could not locate the local data directory")?
@@ -91,6 +99,17 @@ fn open_database(dir: &Path) -> Result<Database> {
             tool TEXT NOT NULL,
             args TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE IF NOT EXISTS presales_opportunities (
+            id TEXT PRIMARY KEY NOT NULL,
+            title TEXT NOT NULL,
+            customer TEXT NOT NULL,
+            next_action TEXT NOT NULL,
+            stage TEXT NOT NULL,
+            project_id TEXT,
+            details_json TEXT NOT NULL,
+            updated_at INTEGER NOT NULL
         );
 
         -- ── Knowledge Base (本地 RAG) ─────────────────────────────────────

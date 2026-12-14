@@ -12,7 +12,7 @@
 .presales-stages button { display: grid; gap: 5px; padding: 11px 14px; text-align: left; color: var(--fg-dim); }
 .presales-stages button strong { font-size: 20px; color: var(--fg); font-variant-numeric: tabular-nums; }
 .presales-stages button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
-.presales-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; padding: 15px; margin-bottom: 16px; }
+.presales-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; padding: 15px; margin-bottom: 16px; min-width: 0; }
 .presales-form label { display: grid; gap: 5px; overflow-wrap: anywhere; }
 .presales-form input, .presales-form select, .presales-form textarea {
   width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg);

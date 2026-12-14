@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, BriefcaseBusiness, PencilLine, Plus } from "lucide-react";
-import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
+import { safeStorageGet } from "@/lib/safeLocalStorage";
+import { invoke } from "@/lib/tauri";
 import { useProjectStore } from "@/stores/useProjectStore";
 import "./presalesWorkbench.css";
 
@@ -97,7 +98,7 @@ function readOpportunities(): Opportunity[] {
     const stored: unknown = JSON.parse(safeStorageGet(STORAGE_KEY) ?? "[]");
     if (!Array.isArray(stored)) return [];
     return stored.filter((item): item is Opportunity => item && typeof item.id === "string"
-      && typeof item.title === "string" && typeof item.customer === "string"
+      && item.id.trim() && typeof item.title === "string" && item.title.trim() && typeof item.customer === "string"
       && typeof item.nextAction === "string" && stages.includes(item.stage));
   } catch {
     return [];
@@ -106,14 +107,30 @@ function readOpportunities(): Opportunity[] {
 
 export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
   const projects = useProjectStore((state) => state.projects);
-  const [items, setItems] = useState(readOpportunities);
+  const [items, setItems] = useState<Opportunity[]>([]);
+  const [loadState, setLoadState] = useState<"loading" | "ready" | "error">("loading");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [filter, setFilter] = useState<Stage | null>(null);
   const [draft, setDraft] = useState<Opportunity | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [dimension, setDimension] = useState<Dimension>("planning");
   const [materialFeedback, setMaterialFeedback] = useState<{ draftId: string; message: string }>();
   const visible = items.filter((item) => !filter || item.stage === filter);
   const patterns = collectPatterns(items, dimension);
+
+  useEffect(() => {
+    let current = true;
+    void invoke<Opportunity[]>("list_presales_opportunities", { legacy: readOpportunities() }).then(
+      (rows) => {
+        if (!current) return;
+        setItems(rows);
+        setLoadState("ready");
+      },
+      () => { if (current) setLoadState("error"); },
+    );
+    return () => { current = false; };
+  }, [loadAttempt]);
 
   function edit(item: Opportunity) {
     setSaveError(false);
@@ -156,18 +173,22 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
     }
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!draft?.title.trim()) return;
+    if (!draft?.title.trim() || saving) return;
     const item = { ...draft, title: draft.title.trim(), customer: draft.customer.trim(), nextAction: draft.nextAction.trim() };
-    const next = [item, ...items.filter((existing) => existing.id !== item.id)];
-    if (!safeStorageSet(STORAGE_KEY, JSON.stringify(next))) {
+    setSaveError(false);
+    setSaving(true);
+    try {
+      await invoke("save_presales_opportunity", { opportunity: item });
+      setItems((existing) => [item, ...existing.filter(({ id }) => id !== item.id)]);
+      setFilter(null);
+      setDraft(null);
+    } catch {
       setSaveError(true);
-      return;
+    } finally {
+      setSaving(false);
     }
-    setItems(next);
-    setFilter(null);
-    setDraft(null);
   }
 
   return <div className="presales-workbench">
@@ -178,9 +199,13 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
       </div>
       <div className="presales-actions">
         <button className="chip" type="button" onClick={onBack}><ArrowLeft size={14} /> 返回聊天</button>
-        <button className="chip chip--on" type="button" onClick={() => edit(newOpportunity())}><Plus size={14} /> 新建售前项目</button>
+        <button className="chip chip--on" type="button" disabled={loadState !== "ready" || saving} onClick={() => edit(newOpportunity())}><Plus size={14} /> 新建售前项目</button>
       </div>
     </header>
+    {loadState === "error" && <p role="alert">无法读取售前数据库。 <button type="button" className="chip" onClick={() => {
+      setLoadState("loading");
+      setLoadAttempt((value) => value + 1);
+    }}>重试读取</button></p>}
     <div className="presales-stages" role="group" aria-label="按阶段筛选">
       {([null, ...stages] as const).map((stage) => (
         <button key={stage ?? "all"} type="button" aria-pressed={filter === stage}
@@ -190,7 +215,8 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
         </button>
       ))}
     </div>
-    {draft && <form className="presales-form" onSubmit={save} aria-label="编辑售前项目">
+    {draft && <form onSubmit={save} aria-label="编辑售前项目">
+      <fieldset className="presales-form" disabled={saving}>
       <label>项目名称<input autoFocus required value={draft.title}
         onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       <label>客户名称<input value={draft.customer}
@@ -225,11 +251,12 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
             onChange={(event) => setDraft({ ...draft, evidence: { ...draft.evidence, [key]: event.target.value } })} />
         </label>)}
       </details>
-      {saveError && <p className="presales-wide" role="alert">无法写入本地存储，请重试。</p>}
+      {saveError && <p className="presales-wide" role="alert">无法保存到售前数据库，表单内容已保留。请重试。</p>}
       <div className="presales-actions presales-wide">
         <button type="button" className="chip" onClick={() => setDraft(null)}>取消</button>
-        <button type="submit" className="chip chip--on" disabled={!draft.title.trim()}>保存项目</button>
+        <button type="submit" className="chip chip--on" disabled={!draft.title.trim()}>{saving ? "正在保存…" : "保存项目"}</button>
       </div>
+      </fieldset>
     </form>}
     <section className="presales-patterns" aria-labelledby="presales-patterns-title">
       <h3 id="presales-patterns-title">跨项目共性</h3>
@@ -251,7 +278,7 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
                 </li>))}</ul>
             </details>}
         </div>
-        <button className="chip" type="button" onClick={() => edit({
+        <button className="chip" type="button" disabled={saving} onClick={() => edit({
           ...newOpportunity(),
           nextAction: dimension === "planning" ? text : "",
           evidence: { [dimension]: text },
@@ -260,14 +287,15 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
       </div>)}
     </section>
     <section className="presales-list" aria-label="售前项目列表">
-      {visible.length === 0 && <p className="presales-empty" role="status">{
+      {loadState === "loading" && <p className="presales-empty" role="status">正在读取售前项目…</p>}
+      {loadState === "ready" && visible.length === 0 && <p className="presales-empty" role="status">{
         items.length ? "该阶段暂无项目。" : "暂无售前项目。点击「新建售前项目」开始跟进。"
       }</p>}
       {visible.map((item) => <article key={item.id}>
         <div className="presales-item-head">
           <div><h3>{item.title}</h3>{item.customer && <p>{item.customer}</p>}</div>
           <span className="presales-stage">{item.stage}</span>
-          <button className="chip chip--icon" type="button" aria-label={`编辑 ${item.title}`}
+          <button className="chip chip--icon" type="button" disabled={saving} aria-label={`编辑 ${item.title}`}
             onClick={() => edit(item)}><PencilLine size={14} /></button>
         </div>
         {item.nextAction && <p className="presales-next">{item.nextAction}</p>}

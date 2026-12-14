@@ -452,6 +452,8 @@ pub fn run() {
             // knowledge base / local RAG (v1)
             commands::knowledge::list_knowledge_bases,
             commands::knowledge::create_knowledge_base,
+            commands::presales::list_presales_opportunities,
+            commands::presales::save_presales_opportunity,
             commands::knowledge::update_knowledge_base,
             commands::knowledge::delete_knowledge_base,
             commands::knowledge::list_kb_documents,
