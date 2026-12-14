@@ -27,5 +27,3 @@
 .presales-next { margin-top: 10px; white-space: pre-wrap; }
 .presales-empty { color: var(--fg-dim); }
 .presales-workbench :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.presales-entry { flex-shrink: 0; white-space: nowrap; }
-@container (max-width: 660px) { .presales-entry span { display: none; } }

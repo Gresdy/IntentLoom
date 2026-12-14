@@ -75,6 +75,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: "projects",   icon: <FolderOpen size={18} /> },
   { key: "knowledge",  icon: <BookOpen size={18} /> },
   { key: "memory", icon: <Brain size={18} /> },
+  { key: "presales", icon: <BriefcaseBusiness size={18} /> },
 ];
 
 // 仅用于键盘快捷键 Ctrl+1..3 跳转的扁平顺序。
@@ -698,6 +699,7 @@ export const ReasonixApp: React.FC = () => {
               className={`sidebar__nav-item${activeNav === item.key ? " active" : ""}`}
               onClick={() => handleNavClick(item.key)}
               title={!isSidebarExpanded ? t(`nav.${item.key}`) : undefined}
+              aria-current={activeNav === item.key ? "page" : undefined}
             >
               <span className="sidebar__nav-item-icon">{item.icon}</span>
               <span className="sidebar__nav-item-label">{t(`nav.${item.key}`)}</span>
@@ -794,11 +796,6 @@ export const ReasonixApp: React.FC = () => {
 
           {/* Right controls */}
           <div className="topbar__right" data-tour="tools">
-            <button type="button" className={`chip presales-entry${activeNav === "presales" ? " chip--on" : ""}`}
-              aria-label="售前工作台" title="售前工作台"
-              onClick={() => handleNavClick("presales")} aria-current={activeNav === "presales" ? "page" : undefined}>
-              <BriefcaseBusiness size={14} /> <span>售前工作台</span>
-            </button>
             {/* 重新检测 — on-demand health probe for the
              * currently-active agent. The icon swaps to a
              * spinner while the probe is in flight so the
@@ -880,7 +877,7 @@ export const ReasonixApp: React.FC = () => {
                   {activeNav === "projects" && <FolderOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "knowledge" && <BookOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "memory" && <Brain size={14} className="ilo-fg-accent" />}
-                  {activeNav === "presales" ? "售前工作台" : t(`nav.${activeNav}`)}
+                  {t(`nav.${activeNav}`)}
                 </div>
               </header>
               <div className="main-panel__body">
