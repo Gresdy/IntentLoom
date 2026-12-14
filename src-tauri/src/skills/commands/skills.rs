@@ -724,17 +724,23 @@ fn install_local_skill(
     Ok((skill_id, result.name))
 }
 
+#[derive(Serialize)]
+pub struct LocalInstallResult {
+    pub id: String,
+    pub name: String,
+}
+
 #[tauri::command]
 pub async fn install_local(
     source_path: String,
     name: Option<String>,
     store: State<'_, Arc<SkillStore>>,
-) -> Result<(), AppError> {
+) -> Result<LocalInstallResult, AppError> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let outcome = install_local_skill(&store, &source_path, name.as_deref());
         log_install_outcome(&store, "local", outcome.as_ref());
-        outcome.map(|_| ())
+        outcome.map(|(id, name)| LocalInstallResult { id, name })
     })
     .await?
 }
@@ -2368,7 +2374,7 @@ mod tests {
         use crate::skills::core::{scenario_service, tool_adapters::CustomToolDef};
 
         let repo = test_repo();
-        let source = repo._tmp.path().join("example-skill");
+        let source = repo._tmp.path().join("download-folder");
         fs::create_dir(&source).unwrap();
         let doc = "---\nname: example-skill\ndescription: A local test skill\n---\nSample instructions.";
         fs::write(source.join("SKILL.md"), doc).unwrap();

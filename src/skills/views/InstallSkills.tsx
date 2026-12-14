@@ -299,10 +299,11 @@ export function InstallSkills({ embedded = false, onOpenLibrary }: { embedded?: 
   }, [activeTab, scanLoading, scanResult, localError, runScan]);
 
   const installLocalSource = async (sourcePath: string) => {
-    const name = sourcePath.split("/").pop() || sourcePath;
+    const name = sourcePath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || sourcePath;
     const toastId = toast.loading(t("install.toast.installing", { name }));
+    let installed: api.LocalInstallResult;
     try {
-      await api.installLocal(sourcePath);
+      installed = await api.installLocal(sourcePath);
     } catch (e) {
       const message = getErrorMessage(e, t("common.error"));
       setLocalError(message);
@@ -317,11 +318,15 @@ export function InstallSkills({ embedded = false, onOpenLibrary }: { embedded?: 
       runScanSilent(),
     ]);
     warnRejected(results, "post-install refresh");
-    toast.success(t("install.toast.success", { name }), {
+    toast.success(t("install.toast.success", { name: installed.name }), {
       id: toastId,
       action: {
         label: t("install.toast.view"),
-        onClick: () => goToSkill(name),
+        onClick: () => {
+          openSkillDetailById(installed.id);
+          if (onOpenLibrary) onOpenLibrary();
+          else navigate("/my-skills");
+        },
       },
     });
   };
