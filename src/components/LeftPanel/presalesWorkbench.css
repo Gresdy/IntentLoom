@@ -1,0 +1,31 @@
+.presales-workbench { max-width: 1080px; margin-inline: auto; padding: 20px; }
+.presales-intro, .presales-actions, .presales-item-head { display: flex; gap: 10px; align-items: center; }
+.presales-intro { justify-content: space-between; flex-wrap: wrap; margin-bottom: 18px; }
+.presales-intro h2 { display: flex; align-items: center; gap: 8px; font-size: 22px; font-weight: 650; }
+.presales-intro h2 svg { color: var(--accent); }
+.presales-intro p, .presales-item-head p { margin-top: 4px; color: var(--fg-dim); }
+.presales-actions { flex-wrap: wrap; }
+.presales-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; margin-bottom: 18px; }
+.presales-stages button, .presales-form, .presales-list article, .presales-empty {
+  border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elev);
+}
+.presales-stages button { display: grid; gap: 5px; padding: 11px 14px; text-align: left; color: var(--fg-dim); }
+.presales-stages button strong { font-size: 20px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.presales-stages button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.presales-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; padding: 15px; margin-bottom: 16px; }
+.presales-form label { display: grid; gap: 5px; overflow-wrap: anywhere; }
+.presales-form input, .presales-form select, .presales-form textarea {
+  width: 100%; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg); color: var(--fg);
+}
+.presales-wide { grid-column: 1 / -1; }
+.presales-form .presales-actions { justify-content: flex-end; }
+.presales-list { display: grid; gap: 10px; }
+.presales-list article, .presales-empty { padding: 14px 16px; overflow-wrap: anywhere; }
+.presales-item-head > div { flex: 1; min-width: 0; }
+.presales-item-head h3 { font-weight: 650; }
+.presales-stage { flex-shrink: 0; color: var(--accent); }
+.presales-next { margin-top: 10px; white-space: pre-wrap; }
+.presales-empty { color: var(--fg-dim); }
+.presales-workbench :is(button, input, select, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.presales-entry { flex-shrink: 0; white-space: nowrap; }
+@container (max-width: 660px) { .presales-entry span { display: none; } }

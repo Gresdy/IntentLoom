@@ -6,7 +6,7 @@ import {
   FolderOpen, Zap, ShieldAlert,
   Activity, MessageCircle, RefreshCw, Loader2,
   LayoutGrid,
-  BookOpen, Brain,
+  BookOpen, Brain, BriefcaseBusiness,
 } from "lucide-react";
 import { AGENT_TAB_ICON } from "@/components/Topbar/AgentTabIcon";
 import { useReasonixController } from "./lib/reasonixAdapter";
@@ -54,6 +54,7 @@ import { useMessageStore } from "./stores/messageStore";
 import { ProjectsPanel } from "./components/LeftPanel/ProjectsPanel";
 import { useProjectStore } from "./stores/useProjectStore";
 import { PersonalWorkbench } from "./components/LeftPanel/PersonalWorkbench";
+import { PresalesWorkbench } from "./components/LeftPanel/PresalesWorkbench";
 import { MemoryPanel } from "./components/LeftPanel/MemoryPanel";
 import { KnowledgeBasePanel } from "./components/LeftPanel/KnowledgeBasePanel";
 import { PanelLoader } from "./components/common/PanelLoader";
@@ -111,6 +112,7 @@ function isNavKey(value: string | null): value is NavKey {
     value === "knowledge" ||
     value === "memory" ||
     value === "personal" ||
+    value === "presales" ||
     value === "settings"
   );
 }
@@ -580,6 +582,8 @@ export const ReasonixApp: React.FC = () => {
     // 侧栏的 自动化 / 项目管理 / 知识库 三个非聊天一级入口都在
     // 主页面（.main-panel）里直接渲染。聊天关闭 panel，恢复 transcript。
     switch (activeNav) {
+      case "presales":
+        return <PresalesWorkbench onBack={() => handleNavClick("chat")} />;
       case "automation":
         return (
           <div className="panel-empty">
@@ -790,6 +794,11 @@ export const ReasonixApp: React.FC = () => {
 
           {/* Right controls */}
           <div className="topbar__right" data-tour="tools">
+            <button type="button" className={`chip presales-entry${activeNav === "presales" ? " chip--on" : ""}`}
+              aria-label="售前工作台" title="售前工作台"
+              onClick={() => handleNavClick("presales")} aria-current={activeNav === "presales" ? "page" : undefined}>
+              <BriefcaseBusiness size={14} /> <span>售前工作台</span>
+            </button>
             {/* 重新检测 — on-demand health probe for the
              * currently-active agent. The icon swaps to a
              * spinner while the probe is in flight so the
@@ -871,7 +880,7 @@ export const ReasonixApp: React.FC = () => {
                   {activeNav === "projects" && <FolderOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "knowledge" && <BookOpen size={14} className="ilo-fg-accent" />}
                   {activeNav === "memory" && <Brain size={14} className="ilo-fg-accent" />}
-                  {t(`nav.${activeNav}`)}
+                  {activeNav === "presales" ? "售前工作台" : t(`nav.${activeNav}`)}
                 </div>
               </header>
               <div className="main-panel__body">
@@ -1246,4 +1255,4 @@ export const ReasonixApp: React.FC = () => {
 // 「知识库」内容走 SettingsDrawer 的 knowledge tab，但作为侧栏
 // 一级入口直接放在「项目管理」下面，点一下就跳到设置里的知识库面板，
 // 避免用户多绕一层齿轮。
-type NavKey = "chat" | "automation" | "projects" | "knowledge" | "memory" | "personal" | "settings";
+type NavKey = "chat" | "automation" | "projects" | "knowledge" | "memory" | "personal" | "presales" | "settings";
