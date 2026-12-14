@@ -5,8 +5,51 @@ import "./presalesWorkbench.css";
 
 const STORAGE_KEY = "intentloom.presales.opportunities";
 const stages = ["需求沟通", "方案准备", "演示与验证", "已归档"] as const;
+const dimensions = [
+  { key: "planning", label: "主动业务策划", hint: "客户痛点、机会信号、下一步行动" },
+  { key: "value", label: "商业价值", hint: "预期收益、客户认可的指标" },
+  { key: "workflow", label: "AI 协作流程", hint: "可由团队复用的步骤、工具和检查点" },
+  { key: "solution", label: "标准方案", hint: "通用能力、组件和适用条件" },
+  { key: "delivery", label: "交付与复盘", hint: "验收指标、上线反馈和后续跟进" },
+] as const;
 type Stage = typeof stages[number];
-type Opportunity = { id: string; title: string; customer: string; nextAction: string; stage: Stage };
+type Dimension = typeof dimensions[number]["key"];
+type Opportunity = {
+  id: string;
+  title: string;
+  customer: string;
+  nextAction: string;
+  stage: Stage;
+  evidence?: Partial<Record<Dimension, string>>;
+  reusedPattern?: { dimension: Dimension; text: string; projectIds: string[] };
+};
+
+function newOpportunity(): Opportunity {
+  return { id: crypto.randomUUID(), title: "", customer: "", nextAction: "", stage: stages[0] };
+}
+
+function patternKey(text: string) {
+  return text.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/[。.!！]+$/, "");
+}
+
+function collectPatterns(items: Opportunity[], dimension: Dimension) {
+  const entries = new Map<string, { text: string; projects: Map<string, string> }>();
+  for (const item of items) {
+    const evidence = item.evidence?.[dimension];
+    const notes = [typeof evidence === "string" ? evidence : "", dimension === "planning" ? item.nextAction : ""];
+    const reusedKey = item.reusedPattern?.dimension === dimension ? patternKey(item.reusedPattern.text) : "";
+    for (const line of notes.join("\n").split(/[\n；;]+/)) {
+      const text = line.trim();
+      const key = patternKey(text);
+      if (!key || key === reusedKey) continue;
+      const entry = entries.get(key) ?? { text, projects: new Map<string, string>() };
+      entry.projects.set(item.id, item.title);
+      entries.set(key, entry);
+    }
+  }
+  return [...entries].filter(([, entry]) => entry.projects.size > 1)
+    .sort(([, a], [, b]) => b.projects.size - a.projects.size);
+}
 
 function readOpportunities(): Opportunity[] {
   try {
@@ -25,7 +68,9 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
   const [filter, setFilter] = useState<Stage | null>(null);
   const [draft, setDraft] = useState<Opportunity | null>(null);
   const [saveError, setSaveError] = useState(false);
+  const [dimension, setDimension] = useState<Dimension>("planning");
   const visible = items.filter((item) => !filter || item.stage === filter);
+  const patterns = collectPatterns(items, dimension);
 
   function edit(item: Opportunity) {
     setSaveError(false);
@@ -50,13 +95,11 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
     <header className="presales-intro">
       <div>
         <h2><BriefcaseBusiness size={21} /> 售前项目</h2>
-        <p>跟进客户需求、方案准备和下一步行动。</p>
+        <p>跟进项目，并把重复出现的需求和经验整理成下一次可用的做法。</p>
       </div>
       <div className="presales-actions">
         <button className="chip" type="button" onClick={onBack}><ArrowLeft size={14} /> 返回聊天</button>
-        <button className="chip chip--on" type="button" onClick={() => edit({
-          id: crypto.randomUUID(), title: "", customer: "", nextAction: "", stage: stages[0],
-        })}><Plus size={14} /> 新建售前项目</button>
+        <button className="chip chip--on" type="button" onClick={() => edit(newOpportunity())}><Plus size={14} /> 新建售前项目</button>
       </div>
     </header>
     <div className="presales-stages" role="group" aria-label="按阶段筛选">
@@ -79,12 +122,40 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
       </select></label>
       <label className="presales-wide">下一步行动<textarea rows={3} value={draft.nextAction}
         onChange={(event) => setDraft({ ...draft, nextAction: event.target.value })} /></label>
+      <details className="presales-wide presales-evidence">
+        <summary>沉淀项目经验</summary>
+        <p>每行记录一条。两个以上项目出现的同一条目会进入跨项目共性。</p>
+        {dimensions.map(({ key, label, hint }) => <label key={key}>{label}
+          <textarea rows={2} placeholder={hint} value={draft.evidence?.[key] ?? ""}
+            onChange={(event) => setDraft({ ...draft, evidence: { ...draft.evidence, [key]: event.target.value } })} />
+        </label>)}
+      </details>
       {saveError && <p className="presales-wide" role="alert">无法写入本地存储，请重试。</p>}
       <div className="presales-actions presales-wide">
         <button type="button" className="chip" onClick={() => setDraft(null)}>取消</button>
         <button type="submit" className="chip chip--on" disabled={!draft.title.trim()}>保存项目</button>
       </div>
     </form>}
+    <section className="presales-patterns" aria-labelledby="presales-patterns-title">
+      <h3 id="presales-patterns-title">跨项目共性</h3>
+      <div className="presales-actions" role="group" aria-label="共性维度">
+        {dimensions.map(({ key, label }) => <button key={key} className={`chip${key === dimension ? " chip--on" : ""}`}
+          type="button" aria-pressed={key === dimension} onClick={() => setDimension(key)}>{label}</button>)}
+      </div>
+      {patterns.length === 0 && <p>暂无重复条目。可在项目的「沉淀项目经验」中补充记录。</p>}
+      {patterns.map(([key, { text, projects }]) => <div className="presales-pattern" key={key}>
+        <div>
+          <strong>{text}</strong>
+          <small>{projects.size} 个来源项目 · {[...projects.values()].join("、")}</small>
+        </div>
+        <button className="chip" type="button" onClick={() => edit({
+          ...newOpportunity(),
+          nextAction: dimension === "planning" ? text : "",
+          evidence: { [dimension]: text },
+          reusedPattern: { dimension, text, projectIds: [...projects.keys()] },
+        })}>用于新项目</button>
+      </div>)}
+    </section>
     <section className="presales-list" aria-label="售前项目列表">
       {visible.length === 0 && <p className="presales-empty" role="status">{
         items.length ? "该阶段暂无项目。" : "暂无售前项目。点击「新建售前项目」开始跟进。"
@@ -97,6 +168,17 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
             onClick={() => edit(item)}><PencilLine size={14} /></button>
         </div>
         {item.nextAction && <p className="presales-next">{item.nextAction}</p>}
+        {item.reusedPattern && (
+          <p className="presales-source">复用自 · {items.filter((source) =>
+            item.reusedPattern?.projectIds.includes(source.id)).map((source) => source.title).join("、")}</p>
+        )}
+        {dimensions.some(({ key }) => item.evidence?.[key]?.trim()) && <details className="presales-recorded">
+          <summary>项目经验</summary>
+          <dl>{dimensions.map(({ key, label }) => {
+            const note = item.evidence?.[key]?.trim();
+            return note ? <div key={key}><dt>{label}</dt><dd>{note}</dd></div> : null;
+          })}</dl>
+        </details>}
       </article>)}
     </section>
   </div>;

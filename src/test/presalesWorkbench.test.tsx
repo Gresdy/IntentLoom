@@ -27,3 +27,30 @@ it("creates, persists, edits and filters local presales projects", () => {
   expect(onBack).toHaveBeenCalledOnce();
   localStorage.removeItem("intentloom.presales.opportunities");
 });
+
+it("finds recurring evidence across different projects and reuses it in a draft", () => {
+  const rows = [
+    { id: "a", title: "园区甲", nextAction: "安排现场访谈；安排现场访谈。", evidence: { solution: "分级告警" } },
+    { id: "b", title: "园区乙", nextAction: "安排现场访谈。", evidence: { solution: "分级告警。" } },
+    { id: "c", title: "园区丙", nextAction: "准备汇报", evidence: {} },
+  ];
+  localStorage.setItem("intentloom.presales.opportunities", JSON.stringify(
+    rows.map((row) => ({ ...row, customer: "", stage: "需求沟通" })),
+  ));
+  render(<PresalesWorkbench onBack={vi.fn()} />);
+  const patterns = within(screen.getByRole("region", { name: "跨项目共性" }));
+  expect(patterns.getByText("2 个来源项目 · 园区甲、园区乙")).toBeTruthy();
+  expect(patterns.queryByText("准备汇报")).toBeNull();
+  fireEvent.click(patterns.getByRole("button", { name: "标准方案" }));
+  expect(patterns.getByText("分级告警")).toBeTruthy();
+  fireEvent.click(patterns.getByRole("button", { name: "用于新项目" }));
+  const draft = within(screen.getByRole("form", { name: "编辑售前项目" }));
+  expect((draft.getByLabelText("标准方案") as HTMLTextAreaElement).value).toBe("分级告警");
+  expect((draft.getByLabelText("下一步行动") as HTMLTextAreaElement).value).toBe("");
+  expect(JSON.parse(localStorage.getItem("intentloom.presales.opportunities") ?? "[]")).toHaveLength(3);
+  fireEvent.change(draft.getByLabelText("项目名称"), { target: { value: "园区丁" } });
+  fireEvent.click(draft.getByRole("button", { name: "保存项目" }));
+  expect(screen.getByText("复用自 · 园区甲、园区乙")).toBeTruthy();
+  expect(patterns.getByText("2 个来源项目 · 园区甲、园区乙")).toBeTruthy();
+  localStorage.removeItem("intentloom.presales.opportunities");
+});
