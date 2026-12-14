@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, BriefcaseBusiness, PencilLine, Plus } from "lucide-react";
 import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
+import { useProjectStore } from "@/stores/useProjectStore";
 import "./presalesWorkbench.css";
 
 const STORAGE_KEY = "intentloom.presales.opportunities";
@@ -22,6 +23,8 @@ type Opportunity = {
   stage: Stage;
   evidence?: Partial<Record<Dimension, string>>;
   reusedPattern?: { dimension: Dimension; text: string; projectIds: string[] };
+  projectId?: string;
+  materialNames?: string[];
 };
 
 function newOpportunity(): Opportunity {
@@ -32,8 +35,33 @@ function patternKey(text: string) {
   return text.trim().normalize("NFKC").toLowerCase().replace(/\s+/g, " ").replace(/[。.!！]+$/, "");
 }
 
+const materialHeadings: Record<Dimension, RegExp> = {
+  planning: /需求|痛点|机会|客户背景|业务策划/,
+  value: /价值|收益|投入产出|ROI/i,
+  workflow: /流程|协作|工作流/,
+  solution: /方案|能力|组件|实施路径/,
+  delivery: /验收|交付|上线|复盘/,
+};
+
+function extractMaterial(text: string): Partial<Record<Dimension, string>> {
+  const linesByDimension: Partial<Record<Dimension, string[]>> = {};
+  let current: Dimension | undefined;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const heading = /^(?:#{1,6}\s+(.+)|([^：:]{1,25})[：:]\s*)$/.exec(line);
+    if (heading) {
+      const title = heading[1] ?? heading[2];
+      current = dimensions.find(({ key }) => materialHeadings[key].test(title))?.key;
+    } else if (current && line) {
+      const content = line.replace(/^(?:[-*+]\s+|\d+[.)、]\s*)/, "");
+      (linesByDimension[current] ??= []).push(content);
+    }
+  }
+  return Object.fromEntries(Object.entries(linesByDimension).map(([key, lines]) => [key, lines.join("\n")]));
+}
+
 function collectPatterns(items: Opportunity[], dimension: Dimension) {
-  const entries = new Map<string, { text: string; projects: Map<string, string> }>();
+  const entries = new Map<string, { text: string; projects: Map<string, { id: string; title: string }> }>();
   for (const item of items) {
     const evidence = item.evidence?.[dimension];
     const notes = [typeof evidence === "string" ? evidence : "", dimension === "planning" ? item.nextAction : ""];
@@ -42,8 +70,8 @@ function collectPatterns(items: Opportunity[], dimension: Dimension) {
       const text = line.trim();
       const key = patternKey(text);
       if (!key || key === reusedKey) continue;
-      const entry = entries.get(key) ?? { text, projects: new Map<string, string>() };
-      entry.projects.set(item.id, item.title);
+      const entry = entries.get(key) ?? { text, projects: new Map<string, { id: string; title: string }>() };
+      entry.projects.set(item.projectId ?? item.id, { id: item.id, title: item.title });
       entries.set(key, entry);
     }
   }
@@ -64,17 +92,47 @@ function readOpportunities(): Opportunity[] {
 }
 
 export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
+  const projects = useProjectStore((state) => state.projects);
   const [items, setItems] = useState(readOpportunities);
   const [filter, setFilter] = useState<Stage | null>(null);
   const [draft, setDraft] = useState<Opportunity | null>(null);
   const [saveError, setSaveError] = useState(false);
   const [dimension, setDimension] = useState<Dimension>("planning");
+  const [materialFeedback, setMaterialFeedback] = useState<{ draftId: string; message: string }>();
   const visible = items.filter((item) => !filter || item.stage === filter);
   const patterns = collectPatterns(items, dimension);
 
   function edit(item: Opportunity) {
     setSaveError(false);
+    setMaterialFeedback(undefined);
     setDraft(item);
+  }
+
+  async function readMaterial(file: File, draftId: string) {
+    const feedback = (message: string) => setMaterialFeedback({ draftId, message });
+    try {
+      if (file.size > 1024 * 1024 || !/\.(md|markdown|txt)$/i.test(file.name)) {
+        throw new Error("请选择不超过 1 MB 的 Markdown 或文本文件。");
+      }
+      const extracted = extractMaterial(await file.text());
+      if (!Object.keys(extracted).length) {
+        feedback("未找到可归类的内容。材料可使用「需求」「价值」「工作流」「方案」或「验收」作为章节标题。");
+        return;
+      }
+      setDraft((current) => {
+        if (!current || current.id !== draftId) return current;
+        const evidence = { ...current.evidence };
+        for (const { key } of dimensions) {
+          if (extracted[key]) {
+            evidence[key] = [...new Set([evidence[key], extracted[key]].filter(Boolean).join("\n").split("\n"))].join("\n");
+          }
+        }
+        return { ...current, evidence, materialNames: [...new Set([...(current.materialNames ?? []), file.name])] };
+      });
+      feedback("线索已填入草稿，请核对分类和内容后保存。");
+    } catch (error) {
+      feedback(error instanceof Error ? error.message : "无法读取材料。");
+    }
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -116,6 +174,14 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
         onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       <label>客户名称<input value={draft.customer}
         onChange={(event) => setDraft({ ...draft, customer: event.target.value })} /></label>
+      {projects.length > 0 && <label>关联已有项目<select value={draft.projectId ?? ""}
+        onChange={(event) => {
+          const project = projects.find(({ id }) => id === event.target.value);
+          setDraft({ ...draft, projectId: project?.id, title: draft.title || project?.name || "" });
+        }}>
+        <option value="">选择项目</option>
+        {projects.map(({ id, name, path }) => <option key={id} value={id} title={path}>{name}</option>)}
+      </select></label>}
       <label>售前阶段<select value={draft.stage}
         onChange={(event) => setDraft({ ...draft, stage: event.target.value as Stage })}>
         {stages.map((stage) => <option key={stage}>{stage}</option>)}
@@ -125,6 +191,14 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
       <details className="presales-wide presales-evidence">
         <summary>沉淀项目经验</summary>
         <p>每行记录一条。两个以上项目出现的同一条目会进入跨项目共性。</p>
+        <label>导入项目材料
+          <input type="file" accept=".md,.markdown,.txt" onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void readMaterial(file, draft.id);
+          }} />
+        </label>
+        {materialFeedback?.draftId === draft.id && <p role="status">{materialFeedback.message}</p>}
         {dimensions.map(({ key, label, hint }) => <label key={key}>{label}
           <textarea rows={2} placeholder={hint} value={draft.evidence?.[key] ?? ""}
             onChange={(event) => setDraft({ ...draft, evidence: { ...draft.evidence, [key]: event.target.value } })} />
@@ -146,13 +220,13 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
       {patterns.map(([key, { text, projects }]) => <div className="presales-pattern" key={key}>
         <div>
           <strong>{text}</strong>
-          <small>{projects.size} 个来源项目 · {[...projects.values()].join("、")}</small>
+          <small>{projects.size} 个来源项目 · {[...projects.values()].map((project) => project.title).join("、")}</small>
         </div>
         <button className="chip" type="button" onClick={() => edit({
           ...newOpportunity(),
           nextAction: dimension === "planning" ? text : "",
           evidence: { [dimension]: text },
-          reusedPattern: { dimension, text, projectIds: [...projects.keys()] },
+          reusedPattern: { dimension, text, projectIds: [...projects.values()].map((project) => project.id) },
         })}>用于新项目</button>
       </div>)}
     </section>
@@ -168,6 +242,8 @@ export function PresalesWorkbench({ onBack }: { onBack: () => void }) {
             onClick={() => edit(item)}><PencilLine size={14} /></button>
         </div>
         {item.nextAction && <p className="presales-next">{item.nextAction}</p>}
+        {item.projectId && <p className="presales-source">关联项目 · {projects.find(({ id }) => id === item.projectId)?.name ?? "目录已移除"}</p>}
+        {item.materialNames?.length ? <p className="presales-source">材料来源 · {item.materialNames.join("、")}</p> : null}
         {item.reusedPattern && (
           <p className="presales-source">复用自 · {items.filter((source) =>
             item.reusedPattern?.projectIds.includes(source.id)).map((source) => source.title).join("、")}</p>

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { PresalesWorkbench } from "@/components/LeftPanel/PresalesWorkbench";
+import { useProjectStore } from "@/stores/useProjectStore";
 
 it("creates, persists, edits and filters local presales projects", () => {
   localStorage.removeItem("intentloom.presales.opportunities");
@@ -53,4 +54,30 @@ it("finds recurring evidence across different projects and reuses it in a draft"
   expect(screen.getByText("复用自 · 园区甲、园区乙")).toBeTruthy();
   expect(patterns.getByText("2 个来源项目 · 园区甲、园区乙")).toBeTruthy();
   localStorage.removeItem("intentloom.presales.opportunities");
+});
+
+it("links a registered project and reviews material excerpts before saving", async () => {
+  localStorage.removeItem("intentloom.presales.opportunities");
+  const previous = useProjectStore.getState().projects;
+  useProjectStore.setState({ projects: [{
+    id: "delivery-project", name: "园区交付", path: "/fixture/delivery", ideTargets: [], detectedIdeDirs: [],
+  }] });
+  try {
+    render(<PresalesWorkbench onBack={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "新建售前项目" }));
+    fireEvent.change(screen.getByLabelText("关联已有项目"), { target: { value: "delivery-project" } });
+    const file = new File([], "项目复盘.md");
+    Object.defineProperty(file, "text", { value: async () => "# 验收\n- 联动告警响应小于 30 秒\n# 方案\n- 分级告警\n# 附录\n- 无关备注" });
+    fireEvent.change(screen.getByLabelText("导入项目材料"), { target: { files: [file] } });
+    await screen.findByText(/线索已填入草稿/);
+    expect((screen.getByLabelText("交付与复盘") as HTMLTextAreaElement).value).toBe("联动告警响应小于 30 秒");
+    expect((screen.getByLabelText("标准方案") as HTMLTextAreaElement).value).toBe("分级告警");
+    expect(localStorage.getItem("intentloom.presales.opportunities")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "保存项目" }));
+    expect(screen.getByText("关联项目 · 园区交付")).toBeTruthy();
+    expect(screen.getByText("材料来源 · 项目复盘.md")).toBeTruthy();
+  } finally {
+    useProjectStore.setState({ projects: previous });
+    localStorage.removeItem("intentloom.presales.opportunities");
+  }
 });
