@@ -5,7 +5,11 @@ use std::collections::HashSet;
 
 pub(crate) fn initialize(conn: &Connection) -> rusqlite::Result<()> {
     conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS workspace_state (
+        "CREATE TABLE IF NOT EXISTS workspace_restore_point (
+            id INTEGER PRIMARY KEY CHECK(id=1),
+            snapshot TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS workspace_state (
             id INTEGER PRIMARY KEY CHECK(id = 1),
             revision INTEGER NOT NULL,
             selected_conversation TEXT,
@@ -331,9 +335,213 @@ pub async fn save_workspace(changes: Changes) -> Result<i64, String> {
     .map_err(|e| e.to_string())?
 }
 
+use super::presales::{mark_migrated, read_opportunities, write_opportunity, Opportunity};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+
+#[derive(Serialize, Deserialize)]
+struct Backup {
+    format: String,
+    created: String,
+    workspace: Workspace,
+    presales: Vec<Opportunity>,
+}
+
+const FORMAT: &str = "intentloom-workspace-v1";
+
+fn capture(conn: &Connection) -> Result<Backup, String> {
+    Ok(Backup {
+        format: FORMAT.into(),
+        created: chrono::Utc::now().to_rfc3339(),
+        workspace: read(conn)?,
+        presales: read_opportunities(conn)?,
+    })
+}
+
+fn replace(conn: &mut Connection, backup: Backup, expected: i64) -> Result<(), String> {
+    if backup.format != FORMAT {
+        return Err("不支持的工作区备份版本".into());
+    }
+    let tx = conn.transaction().map_err(|e| e.to_string())?;
+    let previous = serde_json::to_string(&capture(&tx)?).map_err(|e| e.to_string())?;
+    tx.execute(
+        "INSERT OR REPLACE INTO workspace_restore_point VALUES(1, ?1)",
+        [previous],
+    )
+    .map_err(|e| e.to_string())?;
+    apply(&tx, backup.workspace.changes(expected)?)?;
+    tx.execute("DELETE FROM presales_opportunities", [])
+        .map_err(|e| e.to_string())?;
+    for item in backup.presales.iter().rev() {
+        write_opportunity(&tx, item, false)?;
+    }
+    let count = tx
+        .query_row("SELECT count(*) FROM presales_opportunities", [], |row| {
+            row.get::<_, usize>(0)
+        })
+        .map_err(|e| e.to_string())?;
+    if count != backup.presales.len() {
+        return Err("备份包含重复的售前项目".into());
+    }
+    mark_migrated(&tx)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn workspace_summary() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let conn = crate::db::get_connection()?;
+        let health: String = conn
+            .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        conn.query_row(
+            "SELECT
+            (SELECT count(*) FROM workspace_records WHERE kind='chat'),
+            (SELECT count(*) FROM workspace_messages),
+            (SELECT count(*) FROM workspace_attachments),
+            (SELECT count(*) FROM workspace_records WHERE kind='memory'),
+            (SELECT count(*) FROM workspace_records WHERE kind='project'),
+            (SELECT count(*) FROM presales_opportunities),
+            (SELECT count(*) FROM workspace_restore_point),
+            (SELECT page_count FROM pragma_page_count)*(SELECT page_size FROM pragma_page_size)",
+            [],
+            |row| {
+                Ok(json!({
+                    "healthy":health=="ok",
+                    "conversations":row.get::<_,usize>(0)?,
+                    "messages":row.get::<_,usize>(1)?,
+                    "attachments":row.get::<_,usize>(2)?,
+                    "memories":row.get::<_,usize>(3)?,
+                    "projects":row.get::<_,usize>(4)?,
+                    "presales":row.get::<_,usize>(5)?,
+                    "canUndo":row.get::<_,usize>(6)? > 0,
+                    "bytes":row.get::<_,i64>(7)?
+                }))
+            },
+        )
+        .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn export_workspace(app: tauri::AppHandle) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = format!(
+            "IntentLoom-{}.json",
+            chrono::Local::now().format("%Y%m%d-%H%M%S")
+        );
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("保存工作区备份")
+            .set_file_name(name)
+            .add_filter("IntentLoom 工作区", &["json"])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        if !path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        {
+            return Err("请选择 .json 备份文件名".into());
+        }
+        let backup = {
+            let mut db = crate::db::get_connection()?;
+            let tx = db.transaction().map_err(|e| e.to_string())?;
+            let data = capture(&tx)?;
+            tx.commit().map_err(|e| e.to_string())?;
+            data
+        };
+        let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or("无效的备份目录")?)
+            .map_err(|e| e.to_string())?;
+        {
+            use std::io::{BufWriter, Write};
+            let mut writer = BufWriter::new(temp.as_file_mut());
+            serde_json::to_writer(&mut writer, &backup).map_err(|e| e.to_string())?;
+            writer.flush().map_err(|e| e.to_string())?;
+        }
+        temp.as_file().sync_all().map_err(|e| e.to_string())?;
+        temp.persist(path).map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_workspace(
+    app: tauri::AppHandle,
+    undo: bool,
+    expected: i64,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let backup:Backup=if undo {
+            let raw:String=crate::db::get_connection()?.query_row(
+                "SELECT snapshot FROM workspace_restore_point WHERE id=1",[],|row|row.get(0))
+                .map_err(|e|e.to_string())?;
+            serde_json::from_str(&raw).map_err(|e|e.to_string())?
+        } else {
+            let Some(file)=app.dialog().file().set_title("选择工作区备份").add_filter("IntentLoom 工作区",&["json"])
+                .blocking_pick_file() else {return Ok(false)};
+            let path=file.into_path().map_err(|e|e.to_string())?;
+            let reader=std::io::BufReader::new(std::fs::File::open(path).map_err(|e|e.to_string())?);
+            serde_json::from_reader(reader).map_err(|e|format!("备份文件无效，{e}"))?
+        };
+        if backup.format!=FORMAT {return Err("不支持的工作区备份版本".into());}
+        let message=format!("将替换当前工作区并重新加载页面。请先保存表单。\n\n将恢复 {} 个会话、{} 条记忆、{} 个项目、{} 个售前项目。\n\n恢复前的状态将保留为最近一次还原点。",
+            backup.workspace.conversations.len(),backup.workspace.memories.len(),
+            backup.workspace.projects.len(),backup.presales.len());
+        if !app.dialog().message(message).title("恢复工作区")
+            .buttons(MessageDialogButtons::OkCancelCustom("确认恢复".into(),"取消".into())).blocking_show() {
+            return Ok(false);
+        }
+        let mut conn=crate::db::get_connection()?;
+        replace(&mut conn,backup,expected)?;
+        Ok(true)
+    }).await.map_err(|e|e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_replaces_data_atomically_and_preserves_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = crate::db::open_test_connection(dir.path()).unwrap();
+        let mut original = Workspace::default();
+        original
+            .memories
+            .push(json!({"id":"one","title":"历史","body":"笔记"}));
+        apply(&db, original.changes(0).unwrap()).unwrap();
+        let opportunity: Opportunity = serde_json::from_value(
+            json!({"id":"a","title":"甲","stage":"需求沟通","customer":"","nextAction":""}),
+        )
+        .unwrap();
+        write_opportunity(&db, &opportunity, false).unwrap();
+        let mut backup = capture(&db).unwrap();
+        backup.workspace.memories.clear();
+        backup.presales.clear();
+        let bytes = serde_json::to_vec(&backup).unwrap();
+        replace(&mut db, serde_json::from_slice(&bytes).unwrap(), 1).unwrap();
+        assert!(read(&db).unwrap().memories.is_empty());
+        assert!(read_opportunities(&db).unwrap().is_empty());
+        let mut bad = capture(&db).unwrap();
+        bad.workspace.memories.push(json!({"id":"bad"}));
+        assert!(replace(&mut db, bad, 2).is_err());
+        assert_eq!(revision(&db).unwrap(), Some(2));
+        let point: String = db
+            .query_row("SELECT snapshot FROM workspace_restore_point", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        replace(&mut db, serde_json::from_str(&point).unwrap(), 2).unwrap();
+        assert_eq!(read(&db).unwrap().memories[0]["title"], "历史");
+        assert_eq!(read_opportunities(&db).unwrap().len(), 1);
+    }
 
     #[test]
     fn workspace_round_trip_and_conflict_rollback() {

@@ -1,12 +1,13 @@
 import {
   X, Sun, Moon, Monitor, Palette, Type, Keyboard, Info, Cpu, ChartBar, ScrollText,
   Bot, Sparkles, Users, FileCode, Server, MessageSquare, Search as SearchIcon,
-  Settings as SettingsIcon, BookOpen,
+  Settings as SettingsIcon, BookOpen, Database,
 } from "lucide-react";
 import { Component, type ReactNode, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useThemeStore, ACCENT_COLORS_LIST, FONT_SIZE_OPTIONS } from "../../stores/useThemeStore";
 import { useDialogDrag } from "@/hooks/useDialogDrag";
 import { ModelPanel } from "./ModelPanel";
+import { DataManagementPanel } from "./DataManagementPanel";
 import { version } from "../../../package.json";
 
 // Heavy panels (originally lazy-loaded behind the sidebar popup) are
@@ -70,13 +71,14 @@ export type SettingsTab =
   | "search"
   | "knowledge"
   | "usage"
+  | "data"
   | "logs"
   | "shortcuts"
   | "about";
 
 const SETTINGS_TAB_IDS: readonly SettingsTab[] = [
   "appearance", "agents", "model", "prompts", "skills", "expert", "mcp",
-  "sessions", "search", "knowledge", "usage", "logs", "shortcuts", "about",
+  "sessions", "search", "knowledge", "usage", "data", "logs", "shortcuts", "about",
 ];
 
 export function isSettingsTab(value: string | null | undefined): value is SettingsTab {
@@ -150,6 +152,7 @@ export function SettingsDrawer({
       label: "系统",
       items: [
         { id: "usage", label: "用量", icon: <ChartBar size={14} /> },
+        { id: "data", label: "数据管理", icon: <Database size={14} /> },
         { id: "logs",  label: "日志", icon: <ScrollText size={14} /> },
         { id: "about", label: "关于", icon: <Info size={14} /> },
       ],
@@ -263,6 +266,7 @@ export function SettingsDrawer({
                 </Suspense>
               )}
 
+              {activeTab === "data" && <DataManagementPanel running={running} />}
               {activeTab === "usage" && (
                 <Suspense fallback={<SettingsPanelFallback />}>
                   <UsageDashboard />

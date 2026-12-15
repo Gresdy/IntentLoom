@@ -44,7 +44,11 @@ struct MaterialReference {
     file: String,
 }
 
-fn write_opportunity(conn: &Connection, item: &Opportunity, migrating: bool) -> Result<(), String> {
+pub(super) fn write_opportunity(
+    conn: &Connection,
+    item: &Opportunity,
+    migrating: bool,
+) -> Result<(), String> {
     if item.id.trim().is_empty() || item.title.trim().is_empty() {
         return Err("售前项目标识和名称不能为空".into());
     }
@@ -68,10 +72,35 @@ fn load_opportunities(
     legacy: Vec<Opportunity>,
 ) -> Result<Vec<Opportunity>, String> {
     let tx = conn.transaction().map_err(|error| error.to_string())?;
-    for item in legacy.iter().rev() {
-        write_opportunity(&tx, item, true)?;
+    let migrated: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM settings WHERE key='presales_migrated')",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !migrated && !legacy.is_empty() {
+        for item in legacy.iter().rev() {
+            write_opportunity(&tx, item, true)?;
+        }
+        mark_migrated(&tx)?;
     }
-    let mut stmt = tx
+    let items = read_opportunities(&tx)?;
+    tx.commit().map_err(|error| error.to_string())?;
+    Ok(items)
+}
+
+pub(super) fn mark_migrated(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "INSERT OR REPLACE INTO settings(key,value) VALUES('presales_migrated','1')",
+        [],
+    )
+    .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+pub(super) fn read_opportunities(conn: &Connection) -> Result<Vec<Opportunity>, String> {
+    let mut stmt = conn
         .prepare(
             "SELECT id, title, customer, next_action, stage, project_id, details_json
                   FROM presales_opportunities ORDER BY updated_at DESC, rowid DESC",
@@ -102,7 +131,6 @@ fn load_opportunities(
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|error| error.to_string())?;
     drop(stmt);
-    tx.commit().map_err(|error| error.to_string())?;
     Ok(items)
 }
 

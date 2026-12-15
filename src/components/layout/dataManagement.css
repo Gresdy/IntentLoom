@@ -1,0 +1,11 @@
+.data-management { max-width: 800px; padding: 22px; margin-inline: auto; color: var(--fg); }
+.data-management header, .data-management h2, .data-management-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.data-management header { justify-content: space-between; }
+.data-management h2 { font-size: 16px; font-weight: 650; }
+.data-management p { margin-block: 10px; color: var(--fg-dim); line-height: 1.6; overflow-wrap: anywhere; }
+.data-management p[role="alert"] { color: var(--err); }
+.data-management dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 18px 0 26px; }
+.data-management dl div { border: 1px solid var(--border); background: var(--bg-elev); border-radius: 10px; padding: 14px; }
+.data-management dt { color: var(--fg-dim); font-size: 12px; }
+.data-management dd { font-size: 21px; font-weight: 600; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+.data-management-actions { margin-top: 16px; }

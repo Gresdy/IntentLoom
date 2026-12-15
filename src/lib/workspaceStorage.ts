@@ -122,6 +122,14 @@ export async function saveMemories(memories: Memory[]) {
   await flushWorkspace();
 }
 
+export async function restoreWorkspace(undo: boolean) {
+  await flushWorkspace();
+  if (!saved) throw new Error("工作区尚未加载");
+  const restored = await invoke<boolean>("restore_workspace", { undo, expected: saved.revision });
+  if (restored) window.location.reload();
+  return restored;
+}
+
 export async function initializeWorkspace() {
   if (saved) return;
   let loaded = isTauri()
