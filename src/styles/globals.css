@@ -1192,44 +1192,20 @@ body {
   font-size: 12px;
 }
 
-/* ── ThinkingDisplay (live AionUi-style reasoning card) ──
- * References AionUi's `ThoughtDisplay` /
- * `MessageThinking` (aionui/src/renderer/components/chat/ThoughtDisplay.tsx)
- * for the gradient + status-icon + duration pattern. We
- * apply the same visual hierarchy here so anyone familiar
- * with AionUi immediately recognises the live "thinking
- * process" card.
- *
- * `.thinking` carries the gradient background, set inline
- * by the component so the dark / light variants can swap
- * without a CSS variable dance. The class only owns the
- * layout + typography; the colour comes from the inline
- * style. The active vs done state is just an opacity hint
- * — the gradient is preserved in both, so the user can still
- * see the card after the model finishes.
- */
-.thinking {
-  border-radius: var(--radius-sm);
-  margin: 8px 0;
-  padding: 0;
-  font-size: 13px;
+.thinking, .tool-execution {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--fg-dim);
+  font-size: 12px;
   line-height: 1.5;
-  overflow: hidden;
-  border: 1px solid transparent;
-  transition: opacity 200ms ease;
 }
-.thinking--active {
-  border-color: rgba(99, 102, 241, 0.25);
-}
-.thinking--done {
-  opacity: 0.85;
-}
-.thinking__header {
+.thinking__header, .tool-execution__header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
+  gap: 7px;
+  max-width: 100%;
+  padding: 5px 7px;
+  border-radius: 7px;
   background: transparent;
   border: 0;
   cursor: pointer;
@@ -1237,6 +1213,12 @@ body {
   font: inherit;
   text-align: left;
 }
+.thinking__header:hover, .tool-execution__header:hover,
+.thinking__header[aria-expanded=true], .tool-execution__header[aria-expanded=true] {
+  background: var(--bg-soft);
+  color: var(--fg);
+}
+.turn-progress { display: flex; align-items: center; gap: 7px; padding: 5px 7px; font-size: 12px; color: var(--fg-dim); }
 .thinking__header:hover .thinking__chevron {
   color: var(--accent);
 }
@@ -6073,13 +6055,6 @@ body {
    8. Assistant Message Body (AionUi-style)
    ═══════════════════════════════════════════ */
 
-.assistant-message-body {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 8px 0;
-}
-
 .assistant-message-body__agent {
   display: flex;
   align-items: center;
@@ -6254,18 +6229,13 @@ body {
 }
 
 /* Assistant message - left aligned */
-.assistant-message {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 8px 0;
-}
+.assistant-message { display: flex; flex-direction: column; gap: 4px; }
 
 .assistant-message-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px 0;
+  gap: 2px;
+  padding: 0;
 }
 
 /* Message text styling */
@@ -6447,35 +6417,6 @@ body {
    Tool Execution Display - 工具执行过程显示
    ======================================== */
 
-.tool-execution {
-  border-radius: var(--radius-sm);
-  margin: 8px 0;
-  padding: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  overflow: hidden;
-  border: 1px solid transparent;
-  transition: opacity 200ms ease;
-}
-.tool-execution--active {
-  border-color: rgba(16, 185, 129, 0.25);
-}
-.tool-execution--done {
-  opacity: 0.85;
-}
-.tool-execution__header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 12px;
-  background: transparent;
-  border: 0;
-  cursor: pointer;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
 .tool-execution__header:hover .tool-execution__chevron {
   color: var(--accent);
 }
@@ -6497,25 +6438,15 @@ body {
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-.tool-execution__subject {
-  color: var(--ilo-fg-secondary);
-  font-weight: 500;
-}
+.tool-execution__subject, .tool-execution__duration { flex: none; }
 .tool-execution__preview {
-  flex: 1;
-  color: var(--ilo-fg-muted);
-  font-size: 12px;
+  color: var(--fg-dim);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: 8px;
 }
-.tool-execution__duration {
-  margin-left: auto;
-  color: var(--ilo-fg-muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
+.tool-execution__duration { font-size: 11px; font-variant-numeric: tabular-nums; }
+.tool-execution__header:has(.ilo-fg-err) { flex-wrap: wrap; }
 .tool-execution__body {
   padding: 8px 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.05);

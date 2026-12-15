@@ -66,12 +66,21 @@ describe("ToolExecutionDisplay", () => {
     expect(screen.getByTestId("tool-output-run-second").textContent).toBe("0");
   });
 
-  it("stays expanded while a tool is running", () => {
+  it("shows live progress without opening tool details", () => {
     const running: ToolCall[] = [{ ...completedTools[0], status: "in_progress", result: undefined }];
     render(<ToolExecutionDisplay tools={running} startTime={Date.now()} />);
 
     const header = screen.getByRole("button", { name: /正在调用工具/ });
-    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(header.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByTestId("tool-execution-display").textContent).toContain("1 个步骤");
+  });
+
+  it("groups repeated commands and reports failures", () => {
+    const tools = Array.from({length: 12}, (_, i) => ({ ...completedTools[1], id: String(i) }));
+    tools[2].status = "error";
+    render(<ToolExecutionDisplay tools={tools} startTime={1} />);
+    expect(screen.getByText("Bash × 12")).toBeTruthy();
+    expect(screen.getByText("1 次失败")).toBeTruthy();
+    expect(screen.queryByText("工具调用完成")).toBeNull();
   });
 });

@@ -5,30 +5,34 @@
  *   - Spinning indicator while executing
  *   - Elapsed time display (ticking every second)
  *   - Collapsible body with tool list
- *   - Auto-collapse when all tools are done
+ *   - Keep details collapsed until explicitly opened
  *   - Shows tool names, input arguments, and result
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useThemeStore } from "@/stores/useThemeStore";
 import { Loader2, ChevronRight, CheckCircle2, Circle, XCircle } from "lucide-react";
 import type { ToolCall } from "@/types/message";
 
 export interface ToolExecutionDisplayProps {
   /** Current tool calls */
   tools: ToolCall[];
+  streaming?: boolean;
   /** Wall-clock start time in ms */
   startTime: number;
 }
 
 /** Get the tool names as a summary string */
 function getToolsSummary(tools: ToolCall[]): string {
-  if (tools.length === 0) return "";
-  const names = tools.map(t => t.name || "Tool").slice(0, 3);
-  if (tools.length > 3) {
-    return names.join(", ") + ` (+${tools.length - 3} more)`;
+  const counts = new Map<string, number>();
+  for (const tool of tools) {
+    const name = tool.name || "工具";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
   }
-  return names.join(", ");
+  const summary = [...counts].slice(0, 3).map(([name, count]) =>
+    count > 1 ? name + " × " + count : name
+  );
+  if (counts.size > 3) summary.push("另 " + (counts.size - 3) + " 种");
+  return summary.join(" · ");
 }
 
 function hasValue(value: unknown): boolean {
@@ -79,12 +83,11 @@ function getToolArgPreview(tool: ToolCall): string {
 }
 
 export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
-  const { tools, startTime } = props;
-  const themeMode = useThemeStore((s) => s.mode);
-  
-  const hasRunning = tools.some(t => t.status === "pending" || t.status === "in_progress");
-  const isDone = tools.length > 0 && tools.every(t => t.status === "completed" || t.status === "error");
-  const [expanded, setExpanded] = useState(!isDone);
+  const { tools, startTime, streaming } = props;
+  const pending = tools.filter(t => t.status === "pending" || t.status === "in_progress");
+  const hasRunning = streaming !== false && pending.length > 0;
+  const failures = tools.filter(t => t.status === "error").length;
+  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set());
   const startTimeRef = useRef(startTime);
@@ -98,13 +101,6 @@ export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
       setNow(Date.now());
     }
   }, [startTime]);
-
-  // Auto-collapse when all tools are done
-  useEffect(() => {
-    if (isDone) {
-      setExpanded(false);
-    }
-  }, [isDone]);
 
   // Elapsed timer for active execution
   useEffect(() => {
@@ -138,11 +134,6 @@ export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
   // Nothing to render when there are no tools
   if (tools.length === 0) return null;
 
-  // Theme-aware gradient background
-  const gradientStyle = themeMode === "dark"
-    ? "linear-gradient(135deg, #464767 0%, #323232 100%)"
-    : "linear-gradient(90deg, #F0F3FF 0%, #F2F2F2 100%)";
-
   // Calculate elapsed time
   const elapsedMs = Math.max(0, now - startTime);
 
@@ -150,7 +141,6 @@ export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
     <div
       className={`tool-execution tool-execution--${hasRunning ? "active" : "done"}`}
       data-testid="tool-execution-display"
-      style={{ background: gradientStyle }}
     >
       <button
         type="button"
@@ -165,11 +155,12 @@ export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
           <span className="tool-execution__spinner" />
         )}
         <span className="tool-execution__subject">
-          {isDone ? "工具调用完成" : "正在调用工具"}
+          {hasRunning ? "正在调用工具" : streaming ? "已调用工具" : pending.length ? "工具调用中断" : failures ? "工具调用结束" : "工具调用完成"}
         </span>
-        {isDone && tools.length > 0 && (
-          <span className="tool-execution__preview">— {getToolsSummary(tools)}</span>
-        )}
+        <span className="tool-execution__preview">
+          {hasRunning ? pending[pending.length - 1].name : getToolsSummary(tools)}
+        </span>
+        {failures > 0 && <span className="ilo-fg-err">{failures} 次失败</span>}
         <span className="tool-execution__duration">
           {tools.length} 个步骤{hasRunning ? ` · ${formatDurationMs(elapsedMs)}` : ""}
         </span>
@@ -193,7 +184,7 @@ export function ToolExecutionDisplay(props: ToolExecutionDisplayProps) {
                   disabled={!hasDetail}
                 >
                   <span className="tool-execution__item-icon">
-                    {tool.status === "in_progress" ? (
+                    {tool.status === "in_progress" && hasRunning ? (
                       <Loader2 size={10} className="spin" />
                     ) : tool.status === "completed" ? (
                       <CheckCircle2 size={11} className="ilo-fg-ok" />

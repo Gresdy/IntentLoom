@@ -665,6 +665,7 @@ export function useReasonixController() {
               else appendThinking(chunk.text);
               break;
             case "tool_call":
+              finishThinking();
               addToolCall(chunk.tool);
               break;
             case "tool_response":

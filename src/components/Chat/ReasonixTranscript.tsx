@@ -623,19 +623,9 @@ function AssistantMessageBody({
     }
   }, [toolCalls.length]);
 
-  // 阶段1: 思考中 (Thinking) - 在最前面
-  const isThinking = liveThinkingMeta?.status === "active";
-  const thinkingDone = liveThinkingMeta?.status === "done";
-
-  // 阶段2: 工具执行中 (Tool Execution) - 思考完成后、回答前
-  const hasActiveTools = toolCalls.length > 0;
-  const isToolExecuting = isLiveTurn && hasActiveTools;
-
-  // 阶段3: 最终回答 (Final Answer) - 思考和工具都完成后
-  const hasFinalOutput = !isLiveTurn && text;
-
-  // 修复：流式输出时，如果有reasoning，不要同时显示MessageText，避免重复
-  const showLiveText = isLiveTurn && !isToolExecuting && !reasoning;
+  const thinking = liveThinkingMeta?.status === "active";
+  const runningTool = toolCalls.some(tool => tool.status === "in_progress" || tool.status === "pending");
+  const waiting = isLiveTurn && !thinking && !runningTool;
 
   return (
     <div className="assistant-message-body">
@@ -646,7 +636,7 @@ function AssistantMessageBody({
       )}
 
       {/* 阶段1: 思考过程 - 显示在最前面 */}
-      {(isThinking || thinkingDone || reasoning) && (
+      {(thinking || reasoning) && (
         <ThinkingDisplay
           content={reasoning ?? ""}
           status={liveThinkingMeta?.status ?? (reasoning ? "done" : "active")}
@@ -655,30 +645,20 @@ function AssistantMessageBody({
         />
       )}
 
-      {/* 阶段2: 工具执行过程 - 思考完成后显示，类似思考过程的显示方式 */}
-      {(isToolExecuting || (hasActiveTools && !isLiveTurn)) && (
+      {toolCalls.length > 0 && (
         <ToolExecutionDisplay
           tools={toolCalls}
+          streaming={isLiveTurn}
           startTime={toolStartTimeRef.current ?? createdAt ?? Date.now()}
         />
       )}
 
-      {/* 阶段3: 最终回答 - 最后显示 */}
-      {hasFinalOutput && (
-        <MessageText 
-          id={msgId} 
-          content={text} 
-          createdAt={createdAt ?? Date.now()}
-        />
-      )}
-
-      {/* 流式输出时显示（没有reasoning时） */}
-      {showLiveText && (
-        <MessageText 
-          id={msgId} 
-          content={text} 
-          createdAt={createdAt ?? Date.now()}
-        />
+      {text && <MessageText id={msgId} content={text} createdAt={createdAt ?? Date.now()} />}
+      {waiting && (
+        <div className="turn-progress" role="status">
+          <Loader2 size={13} className="spin" />
+          {text ? "正在生成回复" : toolCalls.length ? "正在整理工具结果" : "等待回复"}
+        </div>
       )}
     </div>
   );

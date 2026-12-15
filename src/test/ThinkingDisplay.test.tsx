@@ -133,8 +133,7 @@ describe("ThinkingDisplay (component)", () => {
     expect(node?.classList.contains("thinking--done")).toBe(true);
     expect(node?.textContent).toContain("思考完成");
     expect(node?.textContent).toContain("12s");
-    // First-line preview should appear in the header.
-    expect(node?.textContent).toContain("I considered the tradeoffs and chose X.");
+    expect(node?.textContent).not.toContain("I considered the tradeoffs and chose X.");
     h.unmount();
   });
 
@@ -174,35 +173,14 @@ describe("ThinkingDisplay (component)", () => {
     h.unmount();
   });
 
-  it("uses a dark gradient when the theme is dark", () => {
-    useThemeStore.setState({ mode: "dark" });
-    const h = mount({
-      content: "thinking",
-      status: "active",
-      startTime: Date.now(),
-    });
-    const node = h.getContainer().querySelector("[data-testid=\"thinking-display\"]") as HTMLElement | null;
-    expect(node).not.toBeNull();
-    const bg = (node?.getAttribute("style") ?? "").toLowerCase();
-    expect(bg).toContain("linear-gradient");
-    // Dark variant uses a slate/charcoal stop, NOT the
-    // light-mode F0F3FF stop.
-    expect(bg).not.toContain("#f0f3ff");
-    h.unmount();
-  });
-
-  it("uses a light gradient when the theme is light", () => {
-    useThemeStore.setState({ mode: "light" });
-    const h = mount({
-      content: "thinking",
-      status: "active",
-      startTime: Date.now(),
-    });
-    const node = h.getContainer().querySelector("[data-testid=\"thinking-display\"]") as HTMLElement | null;
-    expect(node).not.toBeNull();
-    const bg = (node?.getAttribute("style") ?? "").toLowerCase();
-    expect(bg).toContain("linear-gradient");
-    expect(bg).toContain("#f0f3ff");
+  it.each(["dark", "light"] as const)("keeps live details collapsed in %s mode", mode => {
+    useThemeStore.setState({ mode });
+    const h = mount({ content: "hidden detail", status: "active", startTime: Date.now() });
+    const header = h.getContainer().querySelector("button")!;
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    expect(h.getContainer().textContent).not.toContain("hidden detail");
+    act(() => header.click());
+    expect(h.getContainer().textContent).toContain("hidden detail");
     h.unmount();
   });
 });

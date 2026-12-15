@@ -180,3 +180,12 @@ describe("AssistantMessageRow", () => {
     expect(screen.getByText("最终回答")).toBeTruthy();
   });
 });
+
+it("shows streamed answer text even after reasoning and tool calls", () => {
+  render(<AssistantMessageRow id="stream" streaming text="已找到入口" reasoning="internal"
+    toolCalls={[{id:"r", name:"Read", kind:"read", arguments:{}, status:"completed"}]} />);
+  expect(screen.getByText("已找到入口")).toBeTruthy();
+  expect(screen.getByText("正在生成回复")).toBeTruthy();
+  expect(screen.queryByText("internal")).toBeNull();
+  expect(screen.queryByText("工具调用完成")).toBeNull();
+});

@@ -1,24 +1,6 @@
-/**
- * ThinkingDisplay — AionUi-style thinking process display.
- * 
- * Ported from AionUi's MessageThinking component:
- *   /Users/zyh/PycharmProjects/AionUi/src/renderer/pages/conversation/Messages/components/MessageThinking.tsx
- * 
- * Features:
- *   - Spinning indicator while thinking
- *   - Elapsed time display (ticking every second)
- *   - Collapsible body with raw reasoning text
- *   - Auto-collapse when thinking is done
- *   - Divider lines (hr elements)
- *   - Italic styling for thinking text
- *   - Theme-aware gradient background
- * 
- * AionUi reference:
- *   packages/desktop/src/renderer/pages/conversation/Messages/components/MessageThinking.tsx
- */
-
+/** Expand the current turn’s reasoning on demand. */
 import { useEffect, useRef, useState } from "react";
-import { useThemeStore } from "@/stores/useThemeStore";
+import { ChevronRight, Loader2 } from "lucide-react";
 
 export interface ThinkingDisplayProps {
   /** Raw reasoning text accumulated so far */
@@ -51,10 +33,9 @@ export function formatDurationMs(ms: number): string {
 
 export function ThinkingDisplay(props: ThinkingDisplayProps) {
   const { content, status, startTime, duration } = props;
-  const themeMode = useThemeStore((s) => s.mode);
   
   const isDone = status === "done";
-  const [expanded, setExpanded] = useState(!isDone);
+  const [expanded, setExpanded] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const startTimeRef = useRef(startTime);
   const bodyRef = useRef<HTMLPreElement>(null);
@@ -96,11 +77,6 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
   // would be visual noise.
   if (!content && status !== "active") return null;
 
-  // Theme-aware gradient background
-  const gradientStyle = themeMode === "dark"
-    ? "linear-gradient(135deg, #464767 0%, #323232 100%)"
-    : "linear-gradient(90deg, #F0F3FF 0%, #F2F2F2 100%)";
-
   // Calculate elapsed time
   const elapsedMs = isDone ? (duration ?? 0) : Math.max(0, now - startTime);
 
@@ -108,7 +84,6 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
     <div
       className={`thinking thinking--${status}`}
       data-testid="thinking-display"
-      style={{ background: gradientStyle }}
     >
       <button
         type="button"
@@ -117,20 +92,17 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
         aria-expanded={expanded}
       >
         <span className={`thinking__chevron ${expanded ? "thinking__chevron--open" : ""}`}>
-          ▶
+          <ChevronRight size={13} />
         </span>
         {!isDone && (
-          <span className="thinking__spinner" />
+          <Loader2 size={13} className="spin" />
         )}
         <span className="thinking__subject">
           {isDone ? "思考完成" : "思考中"}
         </span>
-        {isDone && content && (
-          <span className="thinking__preview">— {firstLine(content)}</span>
+        {(!isDone || duration != null) && (
+          <span className="thinking__duration">{formatDurationMs(elapsedMs)}</span>
         )}
-        <span className="thinking__duration">
-          {formatDurationMs(elapsedMs)}
-        </span>
       </button>
       {expanded && (
         <pre ref={bodyRef} className="thinking__body">{content || (isDone ? "" : "…")}</pre>
