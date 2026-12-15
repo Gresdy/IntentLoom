@@ -443,6 +443,7 @@ pub fn run() {
             commands::permissions::request_permission,
             // experts
             commands::experts::list_experts,
+            commands::experts::expert_library,
             commands::experts::create_expert,
             commands::experts::update_expert,
             commands::experts::delete_expert,

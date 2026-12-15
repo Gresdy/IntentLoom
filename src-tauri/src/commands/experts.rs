@@ -316,3 +316,35 @@ mod tests {
         assert_eq!(expert.name, "Reviewer");
     }
 }
+
+fn library_snapshot(conn: &Connection, replacement: Option<String>) -> Result<Option<String>, String> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS expert_library (id INTEGER PRIMARY KEY CHECK(id=1), data TEXT NOT NULL)").map_err(|e| e.to_string())?;
+    if let Some(data) = replacement {
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+        if rows.is_empty() || rows.iter().any(|row| !row["metadata"]["name"].is_string() || !row["id"].is_string()) {
+            return Err("专家库为空或格式错误，已保留原库".into());
+        }
+        conn.execute("INSERT OR REPLACE INTO expert_library VALUES (1, ?1)", [&data]).map_err(|e| e.to_string())?;
+        return Ok(None);
+    }
+    use rusqlite::OptionalExtension;
+    conn.query_row("SELECT data FROM expert_library WHERE id=1", [], |row| row.get(0)).optional().map_err(|e| e.to_string())
+}
+
+#[command]
+pub async fn expert_library(replacement: Option<String>) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let conn = get_connection()?;
+        library_snapshot(&conn, replacement)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[test]
+fn library_rejects_invalid_replacement() {
+    let db = Connection::open_in_memory().unwrap();
+    let data = r#"[{"id":"a","metadata":{"name":"A"}}]"#;
+    assert_eq!(library_snapshot(&db, None).unwrap(), None);
+    library_snapshot(&db, Some(data.into())).unwrap();
+    assert!(library_snapshot(&db, Some("[]".into())).is_err());
+    assert_eq!(library_snapshot(&db, None).unwrap().as_deref(), Some(data));
+}

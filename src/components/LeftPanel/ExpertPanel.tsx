@@ -71,6 +71,7 @@ export function ExpertPanel(_props: Props) {
     searchQuery,
     activeDepartment,
     loadFromDir,
+    loadLibrary,
     searchExperts,
     filterByDepartment,
     getFilteredExperts,
@@ -109,7 +110,8 @@ export function ExpertPanel(_props: Props) {
   // 加载全部已导入专家（不再按项目过滤）
   useEffect(() => {
     loadExperts();
-  }, [loadExperts]);
+    void loadLibrary();
+  }, [loadExperts, loadLibrary]);
 
   // 切换视图时清空选中
   useEffect(() => {
@@ -148,25 +150,22 @@ export function ExpertPanel(_props: Props) {
   );
 
   // Agency 过滤
-  const filteredAgency = getFilteredExperts();
+  const filteredAgency = useMemo(() => getFilteredExperts().sort((a,b) =>
+    String(a.department).localeCompare(String(b.department)) || a.metadata.name.localeCompare(b.metadata.name, "zh")
+  ), [getFilteredExperts, agencyExperts, activeDepartment, searchQuery]);
+  const [page, setPage] = useState(0);
+  const pageSize = 24;
+  const pages = Math.max(1, Math.ceil(filteredAgency.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  useEffect(() => setPage(0), [agencyExperts, activeDepartment, searchQuery]);
+  const visible = filteredAgency.slice(current * pageSize, (current + 1) * pageSize);
   const deptCounts = getDepartmentCounts();
 
   // 按部门分组专家
-  const groupedByDept = useMemo(() => {
-    const groups: Record<string, AgencyExpert[]> = {};
-    for (const e of filteredAgency) {
-      const dept = e.department;
-      if (!groups[dept]) groups[dept] = [];
-      groups[dept].push(e);
-    }
-    // 按部门内名称排序
-    for (const key of Object.keys(groups)) {
-      groups[key].sort((a, b) =>
-        a.metadata.name.localeCompare(b.metadata.name, "zh"),
-      );
-    }
-    return groups;
-  }, [filteredAgency]);
+  const groupedByDept: Record<string, AgencyExpert[]> = Object.create(null);
+  for (const expert of visible) {
+    (groupedByDept[expert.department] ??= []).push(expert);
+  }
 
   function openCreate() {
     setEditing(null);
@@ -648,7 +647,7 @@ export function ExpertPanel(_props: Props) {
                   {selectedIds.size === filteredAgency.length &&
                   filteredAgency.length > 0
                     ? "取消全选"
-                    : "全选"}
+                    : "全选筛选结果"}
                 </button>
                 {selectedIds.size > 0 && (
                   <span className="text-xs ilo-fg-dim">
@@ -709,8 +708,14 @@ export function ExpertPanel(_props: Props) {
             </div>
           )}
 
-          {/* 专家列表 - 按部门分组 */}
-          <div className="flex-1 overflow-y-auto p-4">
+          {pages > 1 && (
+            <nav aria-label="专家库分页" className="flex items-center justify-end gap-3 px-4 py-2 text-xs shrink-0">
+              <span>共 {filteredAgency.length} 位 · 第 {current + 1} / {pages} 页</span>
+              <button className="chip" disabled={!current} onClick={() => setPage(current - 1)}>上一页</button>
+              <button className="chip" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>下一页</button>
+            </nav>
+          )}
+          <div key={current} className="flex-1 min-h-0 overflow-y-auto p-4">
             {agencyLoading && (
               <div className="flex items-center justify-center h-32 ilo-fg-dim">
                 <div className="text-sm">加载专家库中...</div>
@@ -805,7 +810,7 @@ export function ExpertPanel(_props: Props) {
                 ) : (
                   /* 单部门模式：直接网格 */
                   <div className="grid grid-cols-3 gap-2">
-                    {filteredAgency.map((expert) => (
+                    {visible.map((expert) => (
                       <AgencyExpertCard
                         key={expert.id}
                         expert={expert}

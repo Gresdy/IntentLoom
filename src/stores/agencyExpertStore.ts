@@ -6,7 +6,7 @@
  */
 
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "../lib/tauri";
 import { parseExpertMarkdown, buildSystemPrompt } from "../lib/expertParser";
 import type {
@@ -27,12 +27,13 @@ interface AgencyExpertState {
   error: string | null;
 
   // Actions
+  loadLibrary: () => Promise<void>;
   loadFromDir: () => Promise<boolean>;
   searchExperts: (query: string) => void;
   filterByDepartment: (dept: ExpertDepartment | "all") => void;
   getExpert: (id: string) => AgencyExpert | undefined;
   getSystemPrompt: (id: string) => string;
-  toggleExpert: (id: string) => void;
+  toggleExpert: (id: string) => Promise<void>;
 
   // 导入到项目（projectId 可选）
   importToProject: (
@@ -54,8 +55,17 @@ interface AgencyExpertState {
   getDepartmentCounts: () => Record<string, number>;
 }
 
+const legacyKey = "agency-expert-storage";
+async function saveLibrary(experts: AgencyExpert[]) {
+  if (!experts.length) throw new Error("未找到有效专家，已保留原库");
+  if (isTauri()) {
+    await invoke("expert_library", { replacement: JSON.stringify(experts) });
+  } else {
+    localStorage.setItem(legacyKey, JSON.stringify({ state: { experts }, version: 0 }));
+  }
+}
+
 export const useAgencyExpertStore = create<AgencyExpertState>()(
-  persist(
     (set, get) => ({
       experts: [],
       searchQuery: "",
@@ -63,8 +73,27 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
       loading: false,
       error: null,
 
+      loadLibrary: async () => {
+        if (get().loading || get().experts.length) return;
+        set({ loading: true, error: null });
+        try {
+          const saved = isTauri() ? await invoke<string | null>("expert_library", { replacement: null }) : null;
+          const experts = saved ? JSON.parse(saved) : JSON.parse(localStorage.getItem(legacyKey) ?? "null")?.state?.experts ?? [];
+          if (!Array.isArray(experts) || experts.some(e => typeof e?.metadata?.name !== "string" || typeof e.id !== "string")) {
+            throw new Error("专家库格式错误，请重新导入");
+          }
+          if (!saved && experts.length && isTauri()) await saveLibrary(experts);
+          set({ experts });
+        } catch (e) {
+          set({ error: String(e) });
+        } finally {
+          set({ loading: false });
+        }
+      },
+
       // ─── 从目录加载专家 MD 文件 ───
       loadFromDir: async () => {
+        if (get().loading) return false;
         set({ loading: true, error: null });
         try {
           // 调用 Tauri 后端扫描目录中的 .md 文件
@@ -97,7 +126,8 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
             return expert;
           });
 
-          set({ experts: merged });
+          await saveLibrary(merged);
+          set({ experts: merged, activeDepartment: "all", searchQuery: "" });
           return true;
         } catch (e) {
           set({ error: String(e) });
@@ -130,12 +160,12 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
       },
 
       // ─── 切换启用状态 ───
-      toggleExpert: (id: string) => {
-        set((state) => ({
-          experts: state.experts.map((e) =>
-            e.id === id ? { ...e, enabled: !e.enabled, updatedAt: Date.now() } : e
-          ),
-        }));
+      toggleExpert: async (id: string) => {
+        const experts = get().experts.map(e =>
+          e.id === id ? { ...e, enabled: !e.enabled, updatedAt: Date.now() } : e
+        );
+        await saveLibrary(experts);
+        set({ experts });
       },
 
       // ─── 导入单个专家（projectId 可选） ───
@@ -191,7 +221,7 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
             const q = searchQuery.toLowerCase();
             return (
               e.metadata.name.toLowerCase().includes(q) ||
-              e.metadata.description.toLowerCase().includes(q) ||
+              (e.metadata.description ?? "").toLowerCase().includes(q) ||
               e.id.toLowerCase().includes(q)
             );
           }
@@ -222,14 +252,5 @@ export const useAgencyExpertStore = create<AgencyExpertState>()(
 
         return counts;
       },
-    }),
-    {
-      name: "agency-expert-storage",
-      // 只持久化 experts 和 activeDepartment
-      partialize: (state) => ({
-        experts: state.experts,
-        activeDepartment: state.activeDepartment,
-      }),
-    }
-  )
+    })
 );

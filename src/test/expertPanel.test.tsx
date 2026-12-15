@@ -30,3 +30,26 @@ it("renders experts with SQLite JSON fields and sends arrays when saving", async
   await waitFor(() => expect(screen.queryByText("编辑专家")).toBeNull());
   expect(screen.getByText("report")).toBeTruthy();
 });
+
+it("pages a large legacy library and searches across pages without writing local storage", async () => {
+  invoke.mockResolvedValue([]);
+  const experts = Array.from({ length: 252 }, (_, i) => ({
+    id: String(i), department: "engineering",
+    metadata: { name: "Demo" + String(i).padStart(3, "0"), description: "", color: "cyan" },
+  }));
+  localStorage.setItem("agency-expert-storage", JSON.stringify({ state: { experts } }));
+  const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
+  try {
+    render(<ExpertPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /专家库 252/ }));
+    expect(screen.getAllByTitle("查看详情")).toHaveLength(24);
+    fireEvent.click(screen.getByText("下一页"));
+    expect(screen.getByText("Demo024")).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("搜索专家名称、描述..."), { target: { value: "Demo251" } });
+    expect(screen.getByText("Demo251")).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    write.mockRestore();
+    localStorage.removeItem("agency-expert-storage");
+  }
+});
