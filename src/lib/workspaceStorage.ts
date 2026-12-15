@@ -44,7 +44,9 @@ function legacyData(): Workspace {
       ...chat, metadata: { agentId: "claude", ...chat.metadata },
     })),
     currentConversationId: chats.state.currentConversationId ?? null,
-    projects: projects.projects,
+    projects: projects.projects.map((project: ProjectConfig) => ({
+      ...project, ideTargets: project.ideTargets ?? [], detectedIdeDirs: project.detectedIdeDirs ?? [],
+    })),
     selectedProjectId: projects.selectedProjectId ?? null,
     memories,
   };
@@ -135,7 +137,12 @@ export async function initializeWorkspace() {
   let loaded = isTauri()
     ? await invoke<Loaded | null>("load_workspace", { legacy: null })
     : { revision: 0, data: legacyData() };
-  if (!loaded) loaded = await invoke<Loaded>("load_workspace", { legacy: legacyData() });
+  if (!loaded) {
+    loaded = await invoke<Loaded>("load_workspace", {
+      legacy: legacyData(),
+      legacyPresales: JSON.parse(localStorage.getItem("intentloom.presales.opportunities") ?? "[]"),
+    });
+  }
   const { conversations, currentConversationId, projects, selectedProjectId, memories } = loaded.data;
   useConversationStore.setState({ conversations, currentConversationId });
   useProjectStore.setState({ projects, selectedProjectId });

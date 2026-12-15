@@ -305,13 +305,22 @@ fn read(conn: &Connection) -> Result<Workspace, String> {
 }
 
 #[tauri::command]
-pub async fn load_workspace(legacy: Option<Workspace>) -> Result<Option<Value>, String> {
+pub async fn load_workspace(
+    legacy: Option<Workspace>,
+    legacy_presales: Option<Vec<Opportunity>>,
+) -> Result<Option<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut db = crate::db::get_connection()?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
         let version = match (revision(&tx)?, legacy) {
             (Some(version), _) => version,
-            (None, Some(data)) => apply(&tx, data.changes(0)?)?,
+            (None, Some(data)) => {
+                for item in legacy_presales.unwrap_or_default().iter().rev() {
+                    write_opportunity(&tx, item, true)?;
+                }
+                mark_migrated(&tx)?;
+                apply(&tx, data.changes(0)?)?
+            }
             (None, None) => return Ok(None),
         };
         let data = read(&tx)?;
@@ -357,10 +366,43 @@ fn capture(conn: &Connection) -> Result<Backup, String> {
     })
 }
 
-fn replace(conn: &mut Connection, backup: Backup, expected: i64) -> Result<(), String> {
+fn validate_backup(backup: &Backup) -> Result<(), String> {
     if backup.format != FORMAT {
         return Err("不支持的工作区备份版本".into());
     }
+    for chat in &backup.workspace.conversations {
+        let messages = chat["messages"].as_array().ok_or("会话消息列表缺失")?;
+        if !chat["name"].is_string()
+            || !chat["metadata"].is_object()
+            || messages.iter().any(|m| {
+                !m["id"].is_string()
+                    || !m["content"].is_string()
+                    || !matches!(m["role"].as_str(), Some("user" | "assistant" | "system"))
+            })
+        {
+            return Err("备份中的会话或消息格式错误".into());
+        }
+    }
+    for memory in &backup.workspace.memories {
+        let source = &memory["source"];
+        if !source.is_null()
+            && (!source["title"].is_string()
+                || !source["path"].is_string()
+                || !source["agent"].is_string())
+        {
+            return Err("备份中的记忆来源格式错误".into());
+        }
+    }
+    for project in &backup.workspace.projects {
+        if !project["ideTargets"].is_array() || !project["detectedIdeDirs"].is_array() {
+            return Err("备份中的项目配置格式错误".into());
+        }
+    }
+    Ok(())
+}
+
+fn replace(conn: &mut Connection, backup: Backup, expected: i64) -> Result<(), String> {
+    validate_backup(&backup)?;
     let tx = conn.transaction().map_err(|e| e.to_string())?;
     let previous = serde_json::to_string(&capture(&tx)?).map_err(|e| e.to_string())?;
     tx.execute(
@@ -452,6 +494,7 @@ pub async fn export_workspace(app: tauri::AppHandle) -> Result<bool, String> {
             let mut db = crate::db::get_connection()?;
             let tx = db.transaction().map_err(|e| e.to_string())?;
             let data = capture(&tx)?;
+            validate_backup(&data)?;
             tx.commit().map_err(|e| e.to_string())?;
             data
         };
@@ -478,35 +521,86 @@ pub async fn restore_workspace(
     expected: i64,
 ) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let backup:Backup=if undo {
-            let raw:String=crate::db::get_connection()?.query_row(
-                "SELECT snapshot FROM workspace_restore_point WHERE id=1",[],|row|row.get(0))
-                .map_err(|e|e.to_string())?;
-            serde_json::from_str(&raw).map_err(|e|e.to_string())?
+        let backup: Backup = if undo {
+            let raw: String = crate::db::get_connection()?
+                .query_row(
+                    "SELECT snapshot FROM workspace_restore_point WHERE id=1",
+                    [],
+                    |row| row.get(0),
+                )
+                .map_err(|e| e.to_string())?;
+            serde_json::from_str(&raw).map_err(|e| e.to_string())?
         } else {
-            let Some(file)=app.dialog().file().set_title("选择工作区备份").add_filter("IntentLoom 工作区",&["json"])
-                .blocking_pick_file() else {return Ok(false)};
-            let path=file.into_path().map_err(|e|e.to_string())?;
-            let reader=std::io::BufReader::new(std::fs::File::open(path).map_err(|e|e.to_string())?);
-            serde_json::from_reader(reader).map_err(|e|format!("备份文件无效，{e}"))?
+            let Some(file) = app
+                .dialog()
+                .file()
+                .set_title("选择工作区备份")
+                .add_filter("IntentLoom 工作区", &["json"])
+                .blocking_pick_file()
+            else {
+                return Ok(false);
+            };
+            let path = file.into_path().map_err(|e| e.to_string())?;
+            let reader =
+                std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+            serde_json::from_reader(reader).map_err(|e| format!("备份文件无效，{e}"))?
         };
-        if backup.format!=FORMAT {return Err("不支持的工作区备份版本".into());}
-        let message=format!("将替换当前工作区并重新加载页面。请先保存表单。\n\n将恢复 {} 个会话、{} 条记忆、{} 个项目、{} 个售前项目。\n\n恢复前的状态将保留为最近一次还原点。",
-            backup.workspace.conversations.len(),backup.workspace.memories.len(),
-            backup.workspace.projects.len(),backup.presales.len());
-        if !app.dialog().message(message).title("恢复工作区")
-            .buttons(MessageDialogButtons::OkCancelCustom("确认恢复".into(),"取消".into())).blocking_show() {
+        validate_backup(&backup)?;
+        let message = format!(
+            concat!(
+                "将替换当前工作区并重新加载页面。请先保存表单。\n\n",
+                "将恢复 {} 个会话、{} 条记忆、{} 个项目、{} 个售前项目。\n\n",
+                "恢复前的状态将保留为最近一次还原点。"
+            ),
+            backup.workspace.conversations.len(),
+            backup.workspace.memories.len(),
+            backup.workspace.projects.len(),
+            backup.presales.len()
+        );
+        if !app
+            .dialog()
+            .message(message)
+            .title("恢复工作区")
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "确认恢复".into(),
+                "取消".into(),
+            ))
+            .blocking_show()
+        {
             return Ok(false);
         }
-        let mut conn=crate::db::get_connection()?;
-        replace(&mut conn,backup,expected)?;
+        let mut conn = crate::db::get_connection()?;
+        replace(&mut conn, backup, expected)?;
         Ok(true)
-    }).await.map_err(|e|e.to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_backup_is_rejected_before_replacing_chat_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = crate::db::open_test_connection(dir.path()).unwrap();
+        let mut original = Workspace::default();
+        original.conversations.push(json!({
+            "id":"c", "name":"会话", "metadata":{"agentId":"claude"},
+            "messages":[{"id":"m","role":"user","content":"内容"}]
+        }));
+        apply(&db, original.changes(0).unwrap()).unwrap();
+        let mut backup = capture(&db).unwrap();
+        validate_backup(&backup).unwrap();
+        backup.workspace.conversations[0]["messages"][0]["content"] = json!([]);
+        assert!(replace(&mut db, backup, 1).is_err());
+        assert_eq!(revision(&db).unwrap(), Some(1));
+        assert_eq!(
+            read(&db).unwrap().conversations[0]["messages"][0]["content"],
+            "内容"
+        );
+    }
 
     #[test]
     fn restore_replaces_data_atomically_and_preserves_undo() {
