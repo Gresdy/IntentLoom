@@ -29,6 +29,7 @@ import { AgentIcon } from "./AgentIcon";
 import * as api from "../lib/tauri";
 import type { SyncHealth, ToolCategory, ToolInfo } from "../lib/tauri";
 import { getPresetIconOption } from "../lib/presetIcons";
+import { BrandMark } from "@/components/Brand";
 
 function getSyncHealthIndicator(health: SyncHealth, skillCount: number): { color: string; title: string } | null {
   if (skillCount === 0) return null;
@@ -378,11 +379,7 @@ export function Sidebar() {
         <div className="h-[38px] shrink-0" />
         {/* App logo — sits below macOS window controls */}
         <div className="flex items-center px-3 gap-3 pb-2.5 shrink-0">
-          <img
-            src="/icons/32x32.png"
-            alt="logo"
-            className="w-[24px] h-[24px] shrink-0"
-          />
+          <BrandMark size={24} label="IntentLoom" className="shrink-0" />
           <span className="text-[16px] font-semibold text-secondary tracking-tight truncate leading-[22px]">
             {t("app.name")}
           </span>

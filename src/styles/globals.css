@@ -1008,14 +1008,7 @@ body {
 .sidebar__logo {
   width: 20px;
   height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--accent);
-  color: var(--accent-fg, #fff);
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 700;
+  object-fit: contain;
   flex-shrink: 0;
 }
 
@@ -2924,18 +2917,10 @@ body {
 }
 
 .onboarding-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-soft));
-  color: var(--accent-fg);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  box-shadow: 0 8px 24px var(--accent-soft);
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  filter: drop-shadow(0 8px 24px var(--accent-soft));
 }
 
 .onboarding-name {

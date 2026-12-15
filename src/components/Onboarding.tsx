@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, type ComponentType } from "react";
 import { X, PanelLeft, MessageSquare, Layers, LayoutGrid, ArrowRight } from "lucide-react";
 import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
+import { BrandMark } from "@/components/Brand";
 
 // One-time, post-install tour that walks the user past the four
 // primary areas (sidebar, chat, loom, tools). Once dismissed we
@@ -107,7 +108,7 @@ export function Onboarding() {
     return (
       <div className="onboarding-backdrop" onClick={dismiss} role="dialog" aria-modal="true">
         <div className="onboarding-card" onClick={(e) => e.stopPropagation()}>
-          <div className="onboarding-logo" aria-hidden>I</div>
+          <BrandMark size={40} className="onboarding-logo" />
           <div className="onboarding-name">IntentLoom</div>
           <div className="onboarding-icons" aria-hidden>
             {STEPS.map(({ key, icon: Icon }) => (

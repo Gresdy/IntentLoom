@@ -27,6 +27,7 @@ import { CommandPalette, useCommandPalette } from "./components/common/CommandPa
 import { ToastContainer } from "./components/common/ToastContainer";
 import { LoomPanel } from "./components/Loom/LoomPanel";
 import { Onboarding } from "./components/Onboarding";
+import { BrandMark } from "./components/Brand";
 import { Resizer } from "./components/Resizer";
 import { useThemeStore } from "./stores/useThemeStore";
 import { useModelStore } from "./stores/useModelStore";
@@ -910,7 +911,7 @@ export const ReasonixApp: React.FC = () => {
         data-tour="sidebar"
       >
         <div className="sidebar__header">
-          <div className="sidebar__logo">I</div>
+          <BrandMark size={20} className="sidebar__logo" />
           <span className="sidebar__title">IntentLoom</span>
           <button
             className="sidebar__toggle"
