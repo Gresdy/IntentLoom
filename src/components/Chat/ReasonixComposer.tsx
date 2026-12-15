@@ -16,7 +16,11 @@ import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, matchSlashCommands, type Slas
 
 // Slash commands are now provided by `SlashCommandMenu` (AionUi port).
 
+export type ChatDraft = { text: string; files: { name: string; size: number; type?: string }[] };
+
 interface ComposerProps {
+  initialDraft?: ChatDraft;
+  onDraftChange?: (draft: ChatDraft) => void;
   running: boolean;
   stopping?: boolean;
   /** Current CLI selection; used to gate which dropdowns render. */
@@ -80,6 +84,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  initialDraft, onDraftChange,
   running,
   stopping = false,
   cli,
@@ -100,7 +105,7 @@ export function Composer({
   cwd,
   onPickWorkspace,
 }: ComposerProps) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialDraft?.text ?? "");
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashActive, setSlashActive] = useState(0);
   // T10 chat parity — prompt history navigation. `historyIndex`
@@ -118,7 +123,10 @@ export function Composer({
   // files are attached — the chips live above the textarea.
   const [attachedFiles, setAttachedFiles] = useState<
     { name: string; size: number; type?: string }[]
-  >([]);
+  >(initialDraft?.files ?? []);
+  useEffect(() => {
+    onDraftChange?.({ text, files: attachedFiles });
+  }, [text, attachedFiles, onDraftChange]);
   // Visual feedback for drag-over. We use a counter so dragenter /
   // dragleave don't flicker when the user crosses child elements.
   const [isDragging, setIsDragging] = useState(false);

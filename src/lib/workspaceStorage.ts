@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { isTauri } from "@tauri-apps/api/core";
 import { invoke } from "./tauri";
+import { useModelStore } from "@/stores/useModelStore";
 import { useConversationStore } from "@/stores/conversationStore";
 import { useProjectStore } from "@/stores/useProjectStore";
 import type { Conversation } from "@/types/message";
@@ -144,6 +145,8 @@ export async function initializeWorkspace() {
     });
   }
   const { conversations, currentConversationId, projects, selectedProjectId, memories } = loaded.data;
+  const selected = conversations.find(chat => chat.id === currentConversationId);
+  if (selected) useModelStore.getState().setCurrentApp(selected.metadata?.agentId ?? "claude");
   useConversationStore.setState({ conversations, currentConversationId });
   useProjectStore.setState({ projects, selectedProjectId });
   useWorkspaceStorage.setState({ memories });

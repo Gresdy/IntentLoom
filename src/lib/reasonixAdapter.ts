@@ -1074,6 +1074,16 @@ export function useReasonixController() {
     }
   }, []);
 
+  const switchAgent = useCallback((id: string) => {
+    if (activeTurn.current || useMessageStore.getState().isStreaming) return false;
+    if (id === useModelStore.getState().currentApp) return true;
+    resetCurrentStream();
+    // A null selection is an empty draft. send() creates the bound record lazily.
+    useConversationStore.setState({ currentConversationId: null });
+    setCurrentApp(id);
+    return true;
+  }, [resetCurrentStream, setCurrentApp]);
+
   const newSession = useCallback(() => {
     if (activeTurn.current) return;
     resetCurrentStream();
@@ -1182,10 +1192,9 @@ export function useReasonixController() {
       // TopBar tab set in ReasonixApp). This keeps the menu
       // functional even before providers have been populated
       // (T10 wires that up via presets import).
-      setCurrentApp(trimmed);
-      return true;
+      return switchAgent(trimmed);
     },
-    [providers, switchProvider, setCurrentApp],
+    [providers, switchProvider, switchAgent],
   );
 
   const setPlanFn = useCallback(
@@ -1220,6 +1229,7 @@ export function useReasonixController() {
     answerQuestion,
     setPlan: setPlanFn,
     newSession,
+    switchAgent,
     listSessions,
     resumeSession,
     deleteSession: deleteSessionFn,

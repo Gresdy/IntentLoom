@@ -16,6 +16,7 @@ vi.mock("@tauri-apps/api/event", () => ({
 }));
 
 import { useReasonixController } from "@/lib/reasonixAdapter";
+import { useModelStore } from "@/stores/useModelStore";
 import { useMessageStore } from "@/stores/messageStore";
 import { useConversationStore } from "@/stores/conversationStore";
 import { useToastStore } from "@/lib/useToast";
@@ -25,6 +26,7 @@ async function mountController(): Promise<{
   emitChunk: (raw: string, turnId?: string) => void;
   emitTurnEvent: (type: "started" | "finished", turnId?: string) => void;
   cancel: () => void;
+  switchAgent: (id: string) => boolean;
   newSession: () => void;
   turnId: () => string;
   unmount: () => void;
@@ -63,6 +65,7 @@ async function mountController(): Promise<{
     emitChunk: (line, id = turnId()) => emit({ type: "chunk", turnId: id, line }),
     emitTurnEvent: (type, id = turnId()) => emit({ type, turnId: id }),
     cancel: () => captured?.cancel(),
+    switchAgent: id => captured!.switchAgent(id),
     newSession: () => captured?.newSession(),
     turnId,
     unmount: () => {
@@ -108,6 +111,32 @@ describe("think-tag strip on streamed text (T9)", () => {
 
   afterEach(() => {
     localStorage.clear();
+  });
+
+  it("switches to a fresh agent chat without creating empty history or reusing the previous id", async () => {
+    useModelStore.getState().setCurrentApp("claude");
+    const c = await mountController();
+    try {
+      await act(async () => { await c.send("original"); });
+      act(() => c.emitTurnEvent("finished", c.turnId()));
+      const old = useConversationStore.getState().getCurrentConversation()!;
+      act(() => { c.switchAgent("claude"); });
+      expect(useConversationStore.getState().currentConversationId).toBe(old.id);
+      act(() => { c.switchAgent("gemini"); c.switchAgent("codex"); });
+      expect(useConversationStore.getState().currentConversationId).toBeNull();
+      expect(useConversationStore.getState().conversations).toEqual([old]);
+      await act(async () => { await c.send("separate"); });
+      const fresh = useConversationStore.getState().getCurrentConversation()!;
+      expect(fresh.id).not.toBe(old.id);
+      expect(fresh.metadata?.agentId).toBe("codex");
+      expect(invokeMock).toHaveBeenCalledWith("send_chat_message", expect.objectContaining({
+        conversationId: fresh.id, cli: "codex", message: "separate",
+      }));
+      expect(useConversationStore.getState().conversations[1]).toEqual(old);
+    } finally {
+      c.unmount();
+      useModelStore.getState().setCurrentApp("claude");
+    }
   });
 
   it("strips <thinking>...</thinking> blocks from a raw (non-JSON) chunk", async () => {
@@ -206,6 +235,7 @@ describe("think-tag strip on streamed text (T9)", () => {
     expect(invokeMock.mock.calls.some(([command]) => command === "cancel_ai")).toBe(false);
     act(() => c.emitTurnEvent("started", firstId));
     expect(invokeMock).toHaveBeenCalledWith("cancel_ai", { sessionId: firstId });
+    expect(c.switchAgent("codex")).toBe(false);
     act(() => c.newSession());
     await c.send("too early");
     expect(sends).toBe(1);

@@ -14,7 +14,7 @@ import { seedTestDemo, clearTestDemo } from "./lib/testDemo";
 import { ConversationTrace } from "./components/Chat/ConversationTrace";
 import { Transcript } from "./components/Chat/ReasonixTranscript";
 import { ConversationArtifactProvider } from "./chat/conversationArtifact";
-import { Composer } from "./components/Chat/ReasonixComposer";
+import { Composer, type ChatDraft } from "./components/Chat/ReasonixComposer";
 import type { SlashCommand } from "./components/Chat/SlashCommandMenu";
 import { TopUsage } from "./components/Chat/TopUsage";
 import { StatusBar } from "./components/layout/ReasonixStatusBar";
@@ -50,7 +50,6 @@ import {
   resolveReasoningId,
 } from "./stores/useComposerPrefsStore";
 
-import { useMessageStore } from "./stores/messageStore";
 import { ProjectsPanel } from "./components/LeftPanel/ProjectsPanel";
 import { useProjectStore } from "./stores/useProjectStore";
 import { PersonalWorkbench } from "./components/LeftPanel/PersonalWorkbench";
@@ -125,7 +124,7 @@ export const ReasonixApp: React.FC = () => {
   const {
     state, send, cancel, approve,
     newSession, resumeSession, deleteSession, renameSession, pickWorkspace,
-    setModel, selectWorkspace,
+    setModel, selectWorkspace, switchAgent,
   } = useReasonixController();
 
   // Per-CLI mode + reasoning selection lives in its own store so it
@@ -257,6 +256,12 @@ export const ReasonixApp: React.FC = () => {
     setCurrentModel,
   } = useModelStore();
   const currentConversationId = useConversationStore(selectCurrentConversationId);
+  const drafts = useRef(new Map<string, ChatDraft>());
+  const draftKey = currentConversationId ?? `draft:${currentApp}`;
+  const saveDraft = useCallback((draft: ChatDraft) => {
+    if (draft.text || draft.files.length) drafts.current.set(draftKey, draft);
+    else drafts.current.delete(draftKey);
+  }, [draftKey]);
   // T6 chat parity — auto-title the active conversation from its
   //  first user message. The hook is a no-op once the user has
   //  renamed the conversation or a previous auto-title run has
@@ -392,7 +397,7 @@ export const ReasonixApp: React.FC = () => {
 
   // Switch agent
   const handleAgentSwitch = useCallback((appId: AppId) => {
-    if (useMessageStore.getState().isStreaming) return;
+    if (appId === currentApp) return;
     // A disabled tab (none today) gets a soft "not yet" toast. Unmet
     // availability is reported separately via `isUnavailable` below.
     const meta = ALL_AGENTS.find((a) => a.id === appId);
@@ -411,10 +416,12 @@ export const ReasonixApp: React.FC = () => {
       });
       return;
     }
-    // 切换agent时清除notices和currentToolCalls，避免报错信息残留
-    useMessageStore.getState().resetCurrentStream();
-    setCurrentApp(appId);
-  }, [setCurrentApp, isUnavailable]);
+    if (!switchAgent(appId)) {
+      addToast({ type: "info", message: "请等待当前回复结束或先停止生成。" });
+      return;
+    }
+    setConversationView("chat");
+  }, [currentApp, switchAgent, isUnavailable, addToast]);
 
   // === T4 chat parity: user-edit + assistant-regenerate ===
   // Both flows end with `send(text)`, which appends a fresh user +
@@ -918,6 +925,9 @@ export const ReasonixApp: React.FC = () => {
         ) : (
         <footer className="footer">
           <Composer
+            key={draftKey}
+            initialDraft={drafts.current.get(draftKey)}
+            onDraftChange={saveDraft}
             running={state.running}
             stopping={state.stopping}
             cli={currentApp as AppId}
@@ -931,7 +941,10 @@ export const ReasonixApp: React.FC = () => {
             models={modelsForCli(currentApp as AppId)}
             modelId={currentModelByCli[currentApp as AppId] ?? null}
             onModelChange={(id: string) => setCurrentModel(currentApp as AppId, id)}
-            onSend={send}
+            onSend={(text, files) => {
+              drafts.current.delete(draftKey);
+              return send(text, files);
+            }}
             onCancel={cancel}
             history={promptHistory}
             cwd={state.meta?.cwd}
