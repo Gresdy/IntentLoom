@@ -197,7 +197,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 |   |-- i18n.ts                 # zh-CN + en-US message tables
 |   |-- components/
 |   |   |-- Chat/               # composer + transcript + tool cards (with diff)
-|   |   |-- Loom/               # LoomPanel + ConversationSummary
+|   |   |-- Loom/               # LoomPanel
 |   |   |-- LeftPanel/          # projects / skills / prompts / experts / mcp / usage / logs
 |   |   |-- layout/             # status bar, drawers, tools modal
 |   |   '-- common/             # command palette, toast container

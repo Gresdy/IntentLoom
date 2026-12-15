@@ -13,7 +13,6 @@ import {
 } from "@/stores/useComposerPrefsStore";
 import { getModeSpec } from "@/lib/cliCapabilities";
 import { resolveOpenclawSession } from "@/stores/useOpenclawSessionStore";
-import type { ArtifactTally } from "@/lib/artifactTally";
 import { useProductChangesStore } from "@/lib/useProductChanges";
 import { parseStreamChunk } from "@/lib/streamChunkParser";
 import { useToastStore } from "@/lib/useToast";
@@ -62,7 +61,6 @@ export type ReasonixItem =
       text: string;
       agentId?: string;
     }
-  | { kind: "summary"; id: string; tally: ArtifactTally; agentId?: string }
   | {
       kind: "permission";
       id: string;

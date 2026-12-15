@@ -1,7 +1,3 @@
-// Shared tally helper for both the live LoomPanel and the end-of-
-// conversation ConversationSummary card. Keeping it in one place
-// guarantees both surfaces agree on what counts as a "file edit".
-
 import type { ToolCall } from "@/types/message";
 
 export interface ArtifactTally {
@@ -10,11 +6,6 @@ export interface ArtifactTally {
   deleted: number;
   commands: number;
   filesTouched: string[];
-  /**
-   * Per-category file paths, populated by `buildArtifactSummary` so the
-   * end-of-conversation ConversationSummary can expand a row and list
-   * exactly which files were added / modified / deleted.
-   */
   addedFiles: string[];
   modifiedFiles: string[];
   deletedFiles: string[];

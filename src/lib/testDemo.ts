@@ -216,30 +216,6 @@ export function buildTestDemoItems(): ReasonixItem[] {
       agentId: "claude",
     },
 
-    // 15. summary — artifact tally
-    {
-      kind: "summary",
-      id: "sum-1",
-      tally: {
-        added: 3,
-        modified: 2,
-        deleted: 0,
-        commands: 6,
-        filesTouched: ["src/test/MessageAgentStatus.test.tsx", "src/test/MessageTips.test.tsx", "src/test/MessagePlan.test.tsx"],
-        addedFiles: ["src/test/MessageAgentStatus.test.tsx", "src/test/MessageTips.test.tsx", "src/test/MessagePlan.test.tsx"],
-        modifiedFiles: ["src/components/Chat/ReasonixComposer.tsx", "src/components/Chat/ReasonixTranscript.tsx"],
-        deletedFiles: [],
-        commandsRun: [
-          "npm test -- --run src/test/MessageAgentStatus.test.tsx",
-          "npm test -- --run src/test/MessageTips.test.tsx",
-          "npm test -- --run src/test/MessagePlan.test.tsx",
-          "npm test -- --run src/test/MessageCronTrigger.test.tsx",
-          "npm test -- --run src/test/MessageSkillSuggest.test.tsx",
-          "npm test",
-        ],
-      },
-      agentId: "claude",
-    },
   ];
 }
 

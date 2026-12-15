@@ -198,13 +198,15 @@ it("keeps the date command with its answer across follow-up, completion and rege
     <AssistantMessageRow id="identity" text={streaming ? "" : "我是助手"} streaming={streaming} />
   </>;
   const { rerender } = render(conversation(true));
-  const card = screen.getByLabelText("本轮操作摘要");
-  expect(card.closest("[data-message-id]")?.getAttribute("data-message-id")).toBe("time");
-  fireEvent.click(screen.getByText("执行 1 个命令"));
-  expect(screen.getByText("date")).toBeTruthy();
+  const tools = screen.getByTestId("tool-execution-display");
+  expect(tools.closest("[data-message-id]")?.getAttribute("data-message-id")).toBe("time");
+  expect(screen.queryByText("本轮操作记录")).toBeNull();
+  fireEvent.click(screen.getByText("工具调用完成"));
+  expect(tools.textContent).toContain("date");
   rerender(conversation(false));
-  expect(screen.getAllByLabelText("本轮操作摘要")).toEqual([card]);
+  expect(screen.queryByLabelText("本轮操作摘要")).toBeNull();
+  expect(screen.getAllByTestId("tool-execution-display")).toEqual([tools]);
   rerender(conversation(false, false));
   expect(screen.queryByText("date")).toBeNull();
-  expect(screen.queryByLabelText("本轮操作摘要")).toBeNull();
+  expect(screen.queryByTestId("tool-execution-display")).toBeNull();
 });

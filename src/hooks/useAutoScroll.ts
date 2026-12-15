@@ -67,7 +67,7 @@ const getBottomGap = (element: HTMLElement): number =>
 function positionOf(item: ReasonixItem | undefined): "left" | "right" | "center" {
   if (!item) return "left";
   if (item.kind === "user") return "right";
-  if (item.kind === "summary" || item.kind === "phase" || item.kind === "notice") return "center";
+  if (item.kind === "phase" || item.kind === "notice") return "center";
   return "left";
 }
 

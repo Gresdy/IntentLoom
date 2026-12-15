@@ -5,7 +5,7 @@
  *   - Pre-process items to aggregate `file_summary` and `tool_summary`
  *     virtual messages (AionUI's `processedList` pattern)
  *   - Each item type rendered by a dedicated sub-component:
- *     user, assistant, tool, tool_group, permission, phase, notice, summary
+ *     user, assistant, tool, tool_group, permission, phase, notice
  *   - `tool_group` items rendered by `ToolGroupCard` (AionUI's `MessageToolGroup`)
  *   - `tool_summary` virtual items rendered by `ToolGroupSummary` (AionUI's `MessageToolGroupSummary`)
  *   - `file_summary` virtual items rendered by `FileChangePreview` (AionUI's `MessageFileChanges`)
@@ -18,8 +18,6 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import type { ReasonixItem } from "../../lib/reasonixAdapter";
 import { ChevronRight, Loader2, FileEdit, Pencil, RefreshCw, Check, X } from "lucide-react";
-import { buildArtifactSummary } from "@/lib/artifactTally";
-import { ConversationSummary } from "../Loom/ConversationSummary";
 import { ThinkingDisplay } from "./ThinkingDisplay";
 import { ToolGroupCard } from "./ToolGroupCard";
 import { ToolGroupSummary } from "./ToolGroupSummary";
@@ -420,8 +418,6 @@ function ItemRenderer({
       );
     }
 
-    case "summary":
-      return <ConversationSummary summary={item.tally} />;
 
     default:
       return null;
@@ -563,13 +559,6 @@ export function AssistantMessageRow({
   onRegenerate?: (messageId: string) => void;
 }) {
   const canRegenerate = Boolean(onRegenerate) && !streaming;
-  // Keep the summary inside its owning message, including after reload or regeneration.
-  const summary = useMemo(() => {
-    if (streaming || !toolCalls?.length) return null;
-    return buildArtifactSummary(toolCalls.filter(tool =>
-      tool.status === "completed" && typeof tool.name === "string"
-    ));
-  }, [streaming, toolCalls]);
   return (
     <div className="assistant-message" data-message-id={id}>
       <AssistantMessageBody
@@ -580,7 +569,6 @@ export function AssistantMessageRow({
         toolCalls={toolCalls}
         createdAt={createdAt}
       />
-      {summary && <ConversationSummary summary={summary} />}
       {canRegenerate && (
         <div className="msg__actions msg__actions--assistant" data-testid="assistant-message-actions">
           <button
