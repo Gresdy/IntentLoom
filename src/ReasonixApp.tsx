@@ -124,7 +124,7 @@ export const ReasonixApp: React.FC = () => {
   const { t } = useWorkspaceTranslation();
   const {
     state, send, cancel, approve,
-    newSession, resumeSession, deleteSession, renameSession, pickWorkspace,
+    newSession: createSession, resumeSession, deleteSession, renameSession, pickWorkspace,
     setModel, selectWorkspace, switchAgent,
   } = useReasonixController();
 
@@ -349,6 +349,12 @@ export const ReasonixApp: React.FC = () => {
     readiness.currentAgent,
     addToast,
   ]);
+
+  const newSession = useCallback(() => {
+    if (state.running) return;
+    setConversationView("chat");
+    createSession();
+  }, [createSession, state.running]);
 
   // Navigation: chat = close panel, others = open panel, settings = open drawer.
   // Each call writes the URL, so deep links and back/forward stay correct.
@@ -670,6 +676,231 @@ export const ReasonixApp: React.FC = () => {
     }
   };
 
+  const landing = !isMainView && !state.running && !state.items.length && conversationView === "chat";
+  const composer = (
+    <Composer
+      key={draftKey}
+      centered={landing}
+      scheduleContext={JSON.stringify([draftKey,state.meta?.cwd,currentModelByCli[currentApp as AppId],modeByCli[currentApp as AppId],reasoningByCli[currentApp as AppId]])}
+      promptRef={promptRef}
+      initialDraft={drafts.current.get(draftKey)}
+      onDraftChange={saveDraft}
+      running={state.running}
+      stopping={state.stopping}
+      cli={currentApp as AppId}
+      isAvailable={!isUnavailable(currentApp as AppId)}
+      modeSpec={getModeSpec(currentApp as AppId)}
+      modeId={resolveModeId(currentApp as AppId, modeByCli)}
+      onModeChange={(id: string) => setModeForCli(currentApp as AppId, id)}
+      reasoningSpec={getReasoningSpec(currentApp as AppId)}
+      reasoningId={resolveReasoningId(currentApp as AppId, reasoningByCli)}
+      onReasoningChange={(id: string) => setReasoningForCli(currentApp as AppId, id)}
+      models={modelsForCli(currentApp as AppId)}
+      modelId={currentModelByCli[currentApp as AppId] ?? null}
+      onModelChange={(id: string) => setCurrentModel(currentApp as AppId, id)}
+      onSend={(text, files) => {
+        drafts.current.delete(draftKey);
+        return send(text, files);
+      }}
+      onCancel={cancel}
+      history={promptHistory}
+      cwd={state.meta?.cwd}
+      onPickWorkspace={pickWorkspace}
+      onCommand={(cmd: SlashCommand, args: string) => {
+        // AionUi port — slash commands now dispatch to real handlers
+        // instead of being pasted back into the textarea. Unknown
+        // commands fall through (return false) so the user can
+        // still type a literal "/foo" if they really want to.
+        const name = cmd.name;
+        switch (name) {
+          case "help": {
+            const list = [
+              "/help", "/clear", "/compact [n]", "/history",
+              "/export", "/share", "/model [id]", "/memory",
+              "/plan", "/tasks", "/agent [id]", "/agents",
+              "/status", "/tools", "/init",
+            ];
+            addToast({
+              type: "info",
+              message: "可用命令：" + list.join(" · "),
+              duration: 8000,
+            });
+            return true;
+          }
+          case "clear": {
+            useConversationStore.getState().createConversation();
+            addToast({ type: "success", message: "会话已清空" });
+            return true;
+          }
+          case "compact": {
+            // Backend "compact" is not wired yet; surface a clear
+            // hint so the user knows the command was caught.
+            addToast({
+              type: "info",
+              message: "压缩请求已捕获（" + (args || "全部") + "），后续接入。",
+            });
+            return true;
+          }
+          case "history": {
+            const next = new URLSearchParams(searchParams);
+            next.set("view", "settings");
+            next.set("tab", "sessions");
+            setSearchParams(next, { replace: false });
+            return true;
+          }
+          case "export": {
+            // T9 chat parity: real Markdown export via
+            // buildConversationExportText. The AionUi
+            // reference writes to a Tauri file-save dialog;
+            // we copy to the system clipboard with a toast
+            // so the user can paste into a real editor or
+            // their own notes app. Either way the wire
+            // format is identical (buildConversationExportText
+            // matches the AionUi source).
+            const exportConv = useConversationStore
+              .getState()
+              .getCurrentConversation();
+            if (!exportConv) {
+              addToast({ type: "error", message: "没有可导出的会话" });
+              return true;
+            }
+            const exportBody = buildConversationExportText(
+              exportConv,
+              exportConv.messages,
+              DEFAULT_EXPORT_LABELS_ZH,
+            );
+            const fileName = getDefaultExportFileName(exportConv);
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(exportBody).then(
+                () =>
+                  addToast({
+                    type: "success",
+                    message: `已复制 Markdown 导出（${fileName}）`,
+                  }),
+                () =>
+                  addToast({ type: "error", message: "复制失败" }),
+              );
+            } else {
+              addToast({
+                type: "info",
+                message: "当前环境不支持剪贴板，无法导出",
+              });
+            }
+            return true;
+          }
+          case "share": {
+            // T9 chat parity: real getLastAssistantText.
+            // Walks the message list backwards to find the
+            // most recent non-streaming, non-empty assistant
+            // text and strips inline <thinking> +
+            // [SKILL_SUGGEST] tags so the clipboard gets a
+            // clean summary, not the raw streamed text.
+            const shareConv = useConversationStore
+              .getState()
+              .getCurrentConversation();
+            const messages = (shareConv?.messages ?? []).map((m) => ({
+              type: m.type,
+              position:
+                m.position ??
+                (m.role === "user"
+                  ? "right"
+                  : m.role === "assistant"
+                  ? "left"
+                  : "center"),
+              hidden: false,
+              content: m.content,
+            }));
+            const text = getLastAssistantText(messages, state.running);
+            if (!text) {
+              addToast({
+                type: "info",
+                message: "当前还没有可分享的助手回复",
+              });
+              return true;
+            }
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(text).then(
+                () => addToast({ type: "success", message: "最近一条助手回复已复制" }),
+                () => addToast({ type: "error", message: "复制失败" }),
+              );
+            } else {
+              addToast({
+                type: "info",
+                message: "当前环境不支持剪贴板，无法分享",
+              });
+            }
+            return true;
+          }
+          case "model": {
+            // Cycle to next available model for the current CLI.
+            const ms = modelsForCli(currentApp as AppId);
+            if (!ms.length) return false;
+            const idx = ms.findIndex((m) => m.id === currentModelByCli[currentApp as AppId]);
+            const nextModel = ms[(idx + 1) % ms.length];
+            setCurrentModel(currentApp as AppId, nextModel.id);
+            addToast({ type: "success", message: "已切换到 " + nextModel.id });
+            return true;
+          }
+          case "memory":
+            handleNavClick("memory");
+            return true;
+          case "plan": {
+            const spec = getModeSpec(currentApp as AppId);
+            if (!spec) return false;
+            const idx = spec.options.findIndex((o) => o.id === resolveModeId(currentApp as AppId, modeByCli));
+            const nextMode = spec.options[(idx + 1) % spec.options.length];
+            setModeForCli(currentApp as AppId, nextMode.id);
+            addToast({ type: "success", message: "已切换到 " + nextMode.id });
+            return true;
+          }
+          case "tasks": {
+            addToast({ type: "info", message: "任务列表即将在 LoomPanel 接入（占位）" });
+            return true;
+          }
+          case "agent": {
+            const idx = ALL_AGENTS.findIndex((a) => a.id === currentApp);
+            const requested = args.trim().toLowerCase();
+            const nextA = requested
+              ? ALL_AGENTS.find(a => a.id === requested || a.label.toLowerCase() === requested)
+              : [...ALL_AGENTS.slice(idx+1), ...ALL_AGENTS.slice(0,idx)].find(a => !a.disabled && !isUnavailable(a.id));
+            if (nextA) handleAgentSwitch(nextA.id);
+            else addToast({type:"warning", message:"未找到可切换的 Agent"});
+            return true;
+          }
+          case "agents": {
+            const list = ALL_AGENTS.map((a) => a.label + (isUnavailable(a.id) ? " (未安装)" : "")).join(" · ");
+            addToast({ type: "info", message: list, duration: 8000 });
+            return true;
+          }
+          case "status": {
+            const cwd = state.meta?.cwd ?? "(未选工作目录)";
+            const model = currentModelByCli[currentApp as AppId] ?? "(默认)";
+            const tokens = state.turnTokens ?? 0;
+            addToast({
+              type: "info",
+              message: currentApp + " · " + model + " · " + cwd + " · tokens " + tokens,
+              duration: 6000,
+            });
+            return true;
+          }
+          case "tools": {
+            addToast({ type: "info", message: "工具可用性切换即将接入（占位）" });
+            return true;
+          }
+          case "init": {
+            addToast({
+              type: "info",
+              message: "为当前目录生成 CLAUDE.md / AGENTS.md（占位）",
+            });
+            return true;
+          }
+          default:
+            return false;
+        }
+      }}
+    />
+  );
+
   return (
     <div className="app">
       {/* ── Sidebar ── */}
@@ -728,7 +959,7 @@ export const ReasonixApp: React.FC = () => {
         {/* Top Bar */}
         <header className="topbar">
           {/* Agent Tabs */}
-          <div className="agent-tabs">
+          {!landing && <div className="agent-tabs">
             {ALL_AGENTS.map((agent) => {
               const unavailable = isUnavailable(agent.id);
               const isActive = currentApp === agent.id;
@@ -785,7 +1016,7 @@ export const ReasonixApp: React.FC = () => {
                 </button>
               );
             })}
-          </div>
+          </div>}
 
           {/* Spacer. The cwd display + picker used to live
            * here as `.topbar__model`; it moved into the
@@ -884,6 +1115,16 @@ export const ReasonixApp: React.FC = () => {
                 {renderRightPanel()}
               </div>
             </div>
+          ) : landing ? (
+            <AgentWelcome id={currentApp}
+              label={ALL_AGENTS.find(agent => agent.id === currentApp)?.label ?? currentApp}
+              agents={ALL_AGENTS}
+              onSwitch={handleAgentSwitch}
+              onPrompt={text => promptRef.current?.insert(text)}
+              onPickWorkspace={pickWorkspace}
+              cwd={state.meta?.cwd}
+              onResume={openConversation}
+            >{composer}</AgentWelcome>
           ) : (
             <>
               <TopUsage />
@@ -896,13 +1137,6 @@ export const ReasonixApp: React.FC = () => {
               ) : <ConversationArtifactProvider conversationId={currentConversationId}>
                 <Transcript
                   items={state.items}
-                  welcome={<AgentWelcome
-                    id={currentApp}
-                    label={ALL_AGENTS.find(agent => agent.id === currentApp)?.label ?? currentApp}
-                    onPrompt={text => promptRef.current?.insert(text)}
-                    onPickWorkspace={pickWorkspace}
-                    onResume={openConversation}
-                  />}
                   onEditUserMessage={handleEditUserMessage}
                   onRegenerateAssistant={handleRegenerateAssistant}
                 />
@@ -917,225 +1151,11 @@ export const ReasonixApp: React.FC = () => {
          * space and invite confusion. Render an empty footer
          * placeholder in that case so the row's flex layout
          * stays the same shape. */}
-        {isMainView ? (
+        {landing ? null : isMainView ? (
           <footer className="footer footer--empty" aria-hidden="true" />
         ) : (
         <footer className="footer">
-          <Composer
-            key={draftKey}
-            promptRef={promptRef}
-            initialDraft={drafts.current.get(draftKey)}
-            onDraftChange={saveDraft}
-            running={state.running}
-            stopping={state.stopping}
-            cli={currentApp as AppId}
-            isAvailable={!isUnavailable(currentApp as AppId)}
-            modeSpec={getModeSpec(currentApp as AppId)}
-            modeId={resolveModeId(currentApp as AppId, modeByCli)}
-            onModeChange={(id: string) => setModeForCli(currentApp as AppId, id)}
-            reasoningSpec={getReasoningSpec(currentApp as AppId)}
-            reasoningId={resolveReasoningId(currentApp as AppId, reasoningByCli)}
-            onReasoningChange={(id: string) => setReasoningForCli(currentApp as AppId, id)}
-            models={modelsForCli(currentApp as AppId)}
-            modelId={currentModelByCli[currentApp as AppId] ?? null}
-            onModelChange={(id: string) => setCurrentModel(currentApp as AppId, id)}
-            onSend={(text, files) => {
-              drafts.current.delete(draftKey);
-              return send(text, files);
-            }}
-            onCancel={cancel}
-            history={promptHistory}
-            cwd={state.meta?.cwd}
-            onPickWorkspace={pickWorkspace}
-            onCommand={(cmd: SlashCommand, args: string) => {
-              // AionUi port — slash commands now dispatch to real handlers
-              // instead of being pasted back into the textarea. Unknown
-              // commands fall through (return false) so the user can
-              // still type a literal "/foo" if they really want to.
-              const name = cmd.name;
-              switch (name) {
-                case "help": {
-                  const list = [
-                    "/help", "/clear", "/compact [n]", "/history",
-                    "/export", "/share", "/model [id]", "/memory",
-                    "/plan", "/tasks", "/agent [id]", "/agents",
-                    "/status", "/tools", "/init",
-                  ];
-                  addToast({
-                    type: "info",
-                    message: "可用命令：" + list.join(" · "),
-                    duration: 8000,
-                  });
-                  return true;
-                }
-                case "clear": {
-                  useConversationStore.getState().createConversation();
-                  addToast({ type: "success", message: "会话已清空" });
-                  return true;
-                }
-                case "compact": {
-                  // Backend "compact" is not wired yet; surface a clear
-                  // hint so the user knows the command was caught.
-                  addToast({
-                    type: "info",
-                    message: "压缩请求已捕获（" + (args || "全部") + "），后续接入。",
-                  });
-                  return true;
-                }
-                case "history": {
-                  const next = new URLSearchParams(searchParams);
-                  next.set("view", "settings");
-                  next.set("tab", "sessions");
-                  setSearchParams(next, { replace: false });
-                  return true;
-                }
-                case "export": {
-                  // T9 chat parity: real Markdown export via
-                  // buildConversationExportText. The AionUi
-                  // reference writes to a Tauri file-save dialog;
-                  // we copy to the system clipboard with a toast
-                  // so the user can paste into a real editor or
-                  // their own notes app. Either way the wire
-                  // format is identical (buildConversationExportText
-                  // matches the AionUi source).
-                  const exportConv = useConversationStore
-                    .getState()
-                    .getCurrentConversation();
-                  if (!exportConv) {
-                    addToast({ type: "error", message: "没有可导出的会话" });
-                    return true;
-                  }
-                  const exportBody = buildConversationExportText(
-                    exportConv,
-                    exportConv.messages,
-                    DEFAULT_EXPORT_LABELS_ZH,
-                  );
-                  const fileName = getDefaultExportFileName(exportConv);
-                  if (navigator.clipboard) {
-                    navigator.clipboard.writeText(exportBody).then(
-                      () =>
-                        addToast({
-                          type: "success",
-                          message: `已复制 Markdown 导出（${fileName}）`,
-                        }),
-                      () =>
-                        addToast({ type: "error", message: "复制失败" }),
-                    );
-                  } else {
-                    addToast({
-                      type: "info",
-                      message: "当前环境不支持剪贴板，无法导出",
-                    });
-                  }
-                  return true;
-                }
-                case "share": {
-                  // T9 chat parity: real getLastAssistantText.
-                  // Walks the message list backwards to find the
-                  // most recent non-streaming, non-empty assistant
-                  // text and strips inline <thinking> +
-                  // [SKILL_SUGGEST] tags so the clipboard gets a
-                  // clean summary, not the raw streamed text.
-                  const shareConv = useConversationStore
-                    .getState()
-                    .getCurrentConversation();
-                  const messages = (shareConv?.messages ?? []).map((m) => ({
-                    type: m.type,
-                    position:
-                      m.position ??
-                      (m.role === "user"
-                        ? "right"
-                        : m.role === "assistant"
-                        ? "left"
-                        : "center"),
-                    hidden: false,
-                    content: m.content,
-                  }));
-                  const text = getLastAssistantText(messages, state.running);
-                  if (!text) {
-                    addToast({
-                      type: "info",
-                      message: "当前还没有可分享的助手回复",
-                    });
-                    return true;
-                  }
-                  if (navigator.clipboard) {
-                    navigator.clipboard.writeText(text).then(
-                      () => addToast({ type: "success", message: "最近一条助手回复已复制" }),
-                      () => addToast({ type: "error", message: "复制失败" }),
-                    );
-                  } else {
-                    addToast({
-                      type: "info",
-                      message: "当前环境不支持剪贴板，无法分享",
-                    });
-                  }
-                  return true;
-                }
-                case "model": {
-                  // Cycle to next available model for the current CLI.
-                  const ms = modelsForCli(currentApp as AppId);
-                  if (!ms.length) return false;
-                  const idx = ms.findIndex((m) => m.id === currentModelByCli[currentApp as AppId]);
-                  const nextModel = ms[(idx + 1) % ms.length];
-                  setCurrentModel(currentApp as AppId, nextModel.id);
-                  addToast({ type: "success", message: "已切换到 " + nextModel.id });
-                  return true;
-                }
-                case "memory":
-                  handleNavClick("memory");
-                  return true;
-                case "plan": {
-                  const spec = getModeSpec(currentApp as AppId);
-                  if (!spec) return false;
-                  const idx = spec.options.findIndex((o) => o.id === resolveModeId(currentApp as AppId, modeByCli));
-                  const nextMode = spec.options[(idx + 1) % spec.options.length];
-                  setModeForCli(currentApp as AppId, nextMode.id);
-                  addToast({ type: "success", message: "已切换到 " + nextMode.id });
-                  return true;
-                }
-                case "tasks": {
-                  addToast({ type: "info", message: "任务列表即将在 LoomPanel 接入（占位）" });
-                  return true;
-                }
-                case "agent": {
-                  const idx = ALL_AGENTS.findIndex((a) => a.id === currentApp);
-                  const nextA = ALL_AGENTS[(idx + 1) % ALL_AGENTS.length];
-                  handleAgentSwitch(nextA.id);
-                  return true;
-                }
-                case "agents": {
-                  const list = ALL_AGENTS.map((a) => a.label + (isUnavailable(a.id) ? " (未安装)" : "")).join(" · ");
-                  addToast({ type: "info", message: list, duration: 8000 });
-                  return true;
-                }
-                case "status": {
-                  const cwd = state.meta?.cwd ?? "(未选工作目录)";
-                  const model = currentModelByCli[currentApp as AppId] ?? "(默认)";
-                  const tokens = state.turnTokens ?? 0;
-                  addToast({
-                    type: "info",
-                    message: currentApp + " · " + model + " · " + cwd + " · tokens " + tokens,
-                    duration: 6000,
-                  });
-                  return true;
-                }
-                case "tools": {
-                  addToast({ type: "info", message: "工具可用性切换即将接入（占位）" });
-                  return true;
-                }
-                case "init": {
-                  addToast({
-                    type: "info",
-                    message: "为当前目录生成 CLAUDE.md / AGENTS.md（占位）",
-                  });
-                  return true;
-                }
-                default:
-                  return false;
-              }
-            }}
-          />
+          {composer}
           <StatusBar
             running={state.running}
             turnStartAt={state.turnStartAt}
@@ -1154,7 +1174,7 @@ export const ReasonixApp: React.FC = () => {
        * plan / tools / artifacts for the active conversation,
        * which is not meaningful in automation / projects.
        * Free up the right column for the panel itself. */}
-      {!isMainView && (
+      {!isMainView && !landing && (
         <>
       <Resizer
         direction="horizontal"

@@ -1292,41 +1292,6 @@ body {
 }
 
 /* ═══════════════════════════════════════════
-   4. Welcome (empty state)
-   ═══════════════════════════════════════════ */
-
-.welcome {
-  flex: 1;
-  min-height: 0;
-  height: 100%;
-  overflow: auto;
-  display: flex;
-  padding: 24px clamp(14px, 5%, 48px);
-}
-.welcome__body { width: min(100%, 510px); margin: auto; text-align: center; }
-.welcome__logo { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; margin: 0 auto 10px; }
-.welcome h1 { font-size: 24px; margin: 0; color: var(--fg); }
-.welcome__status, .welcome__status button { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--fg-dim); }
-.welcome__status { margin: 8px 0 24px; }
-.welcome__status span { width: 7px; height: 7px; border-radius: 50%; }
-.welcome button { cursor: pointer; background: transparent; border: 0; }
-.welcome__status button { border-left: 1px solid var(--border); margin-left: 6px; padding-left: 13px; }
-.welcome__status button:hover { color: var(--accent); }
-.welcome__list h2 { text-align: left; font-size: 12px; font-weight: 500; color: var(--fg-dim); margin: 0 0 8px; }
-.welcome__list button {
-  width: 100%; display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px; margin: 6px 0; text-align: left; font-size: 13px;
-  border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border-soft); color: var(--fg);
-}
-.welcome__list button span { flex: 1; min-width: 0; }
-.welcome__list svg, .welcome__list time { color: var(--fg-faint); flex: none; font-size: 12px; }
-.welcome__recent { margin-top: 20px; }
-.welcome__recent button { background: transparent; border-color: transparent; margin: 0; padding: 8px; }
-.welcome__recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.welcome__list button:hover, .welcome__list button:focus-visible { border-color: var(--accent); color: var(--accent); }
-.welcome__list button:hover svg { color: inherit; }
-
-/* ═══════════════════════════════════════════
    5. Mode Indicator
    ═══════════════════════════════════════════ */
 
@@ -1757,7 +1722,7 @@ body {
 
 .chip:hover { border-color: var(--accent); color: var(--fg); }
 
-.chip--icon {
+.chip.chip--icon {
   width: 28px;
   height: 28px;
   padding: 0;

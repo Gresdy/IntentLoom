@@ -43,7 +43,6 @@ import type { ToolCall } from "@/types/message";
 
 interface TranscriptProps {
   items: ReasonixItem[];
-  welcome: React.ReactNode;
   onApprove?: (id: string, allow: boolean) => void;
   onEditUserMessage?: (messageId: string, newText: string) => void;
   onRegenerateAssistant?: (messageId: string) => void;
@@ -140,7 +139,7 @@ function preprocessItems(items: ReasonixItem[]): ProcessedItem[] {
   return result;
 }
 
-export function Transcript({ items, welcome, onApprove, onEditUserMessage, onRegenerateAssistant }: TranscriptProps) {
+export function Transcript({ items, onApprove, onEditUserMessage, onRegenerateAssistant }: TranscriptProps) {
   const {
     handleScrollerRef,
     handleContentRef,
@@ -197,7 +196,7 @@ export function Transcript({ items, welcome, onApprove, onEditUserMessage, onReg
     scrollToBottom("smooth");
   };
 
-  if (items.length === 0) return welcome;
+  if (items.length === 0) return null;
 
   return (
     <div className="transcript">
