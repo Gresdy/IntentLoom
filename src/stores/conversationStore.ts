@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import type { Conversation, Message } from '@/types/message';
 import { useModelStore } from './useModelStore';
 
@@ -44,8 +43,7 @@ interface ConversationState {
 const generateId = () => Math.random().toString(36).substring(2, 15);
 
 export const useConversationStore = create<ConversationState>()(
-  persist(
-    (set, get) => ({
+  (set, get) => ({
       conversations: [],
       currentConversationId: null,
       
@@ -229,26 +227,7 @@ export const useConversationStore = create<ConversationState>()(
         });
         return removed;
       },
-    }),
-    {
-      name: 'intentloom-conversations',
-      version: 1,
-      // Migrate older persisted conversations so the new agentId field
-      // is always populated. Anything without an explicit agentId
-      // defaults to "claude" — the historical behaviour before Phase 2.
-      migrate: (persisted: unknown, fromVersion: number) => {
-        if (!persisted || typeof persisted !== 'object') return persisted as ConversationState;
-        const state = persisted as ConversationState;
-        if (fromVersion < 1 && Array.isArray(state.conversations)) {
-          state.conversations = state.conversations.map((c) => ({
-            ...c,
-            metadata: { agentId: 'claude', ...(c.metadata ?? {}) },
-          }));
-        }
-        return state;
-      },
-    }
-  )
+  })
 );
 
 // Selector: which agent (CLI) does the current conversation belong to?

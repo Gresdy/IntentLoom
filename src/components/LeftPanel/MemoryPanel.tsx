@@ -1,24 +1,9 @@
 import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useEffect, useState } from "react";
 import { Brain, Plus, Search, Trash2 } from "lucide-react";
-import { safeStorageGet, safeStorageSet } from "@/lib/safeLocalStorage";
-import { AgentMemorySources, MEMORY_CATEGORY_IDS, agentName, type MemoryCategory, type MemorySource } from "./AgentMemorySources";
+import { useWorkspaceStorage, saveMemories, type Memory } from "@/lib/workspaceStorage";
+import { AgentMemorySources, MEMORY_CATEGORY_IDS, agentName, type MemoryCategory } from "./AgentMemorySources";
 import "./memoryPanel.css";
-
-const STORAGE_KEY = "intentloom.memories";
-type Memory = { id: string; title: string; body: string; category?: MemoryCategory; source?: MemorySource };
-
-function loadMemories(): Memory[] {
-  try {
-    const data: unknown = JSON.parse(safeStorageGet(STORAGE_KEY) ?? "[]");
-    return Array.isArray(data) ? data.filter((entry): entry is Memory =>
-      entry != null && typeof entry.id === "string" &&
-      typeof entry.title === "string" && typeof entry.body === "string",
-    ) : [];
-  } catch {
-    return [];
-  }
-}
 
 export type MemoryView = "brain" | "sources";
 
@@ -33,7 +18,8 @@ export function MemoryPanel({ initialSession, view, onViewChange }: {
     if (view === "sources") setSourcesOpened(true);
   }, [view]);
   const [category, setCategory] = useState<MemoryCategory | "">("");
-  const [memories, setMemories] = useState(loadMemories);
+  const memories = useWorkspaceStorage((state) => state.memories);
+  const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Memory | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -51,17 +37,18 @@ export function MemoryPanel({ initialSession, view, onViewChange }: {
     setConfirmDelete(false);
   }
 
-  function persist(next: Memory[], message: string) {
-    let success = false;
+  async function persist(next: Memory[], message: string) {
+    setBusy(true);
     try {
-      success = safeStorageSet(STORAGE_KEY, JSON.stringify(next));
+      await saveMemories(next);
+      setWriteFailed(false);
+      setFeedback(message);
     } catch {
-      // The WebView can disable local storage entirely.
+      setWriteFailed(true);
+      setFeedback(t("memory.failedWrite"));
+    } finally {
+      setBusy(false);
     }
-    setWriteFailed(!success);
-    setFeedback(success ? message : t("memory.failedWrite"));
-    if (success) setMemories(next);
-    return success;
   }
 
   return <div className="memory-workspace">
@@ -97,10 +84,9 @@ export function MemoryPanel({ initialSession, view, onViewChange }: {
       event.preventDefault();
       const memory = { ...draft, title: draft.title.trim(), body: draft.body.trim() };
       if (!memory.title || !memory.body) return;
-      if (persist([memory, ...memories.filter(({ id }) => id !== memory.id)], t("memory.saved"))) {
-        setDraft(memory);
-        setConfirmDelete(false);
-      }
+      setDraft(memory);
+      setConfirmDelete(false);
+      void persist([memory, ...memories.filter(({ id }) => id !== memory.id)], t("memory.saved"));
     }}>
       <label>{t("memory.title")}<input required maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} /></label>
       <label>{t("memory.categoryLabel")}<select value={draft.category ?? "other"} onChange={(event) => setDraft({ ...draft, category: event.target.value as MemoryCategory })}>
@@ -109,14 +95,13 @@ export function MemoryPanel({ initialSession, view, onViewChange }: {
       {draft.source && <p className="memory-origin" title={draft.source.path}>{t("memory.origin", { agent: agentName(draft.source.agent), title: draft.source.title })}{draft.source.message && ` · ${t("memory.sourceMessage", { number: draft.source.message })}`}</p>}
       <label>{t("memory.content")}<textarea required value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} /></label>
       <div className="memory-actions">
-        <button type="submit" disabled={!draft.title.trim() || !draft.body.trim()}>{t("memory.save")}</button>
+        <button type="submit" disabled={busy || !draft.title.trim() || !draft.body.trim()}>{t("memory.save")}</button>
         {memories.some(({ id }) => id === draft.id) && (
-          <button type="button" onClick={() => {
+          <button type="button" disabled={busy} onClick={() => {
             if (!confirmDelete) return setConfirmDelete(true);
-            if (persist(memories.filter(({ id }) => id !== draft.id), t("memory.deleted"))) {
-              setDraft(null);
-              setConfirmDelete(false);
-            }
+            setDraft(null);
+            setConfirmDelete(false);
+            void persist(memories.filter(({ id }) => id !== draft.id), t("memory.deleted"));
           }}><Trash2 size={14} /> {confirmDelete ? t("common.confirmDelete") : t("common.delete")}</button>
         )}
       </div>

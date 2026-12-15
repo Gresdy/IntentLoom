@@ -454,6 +454,8 @@ pub fn run() {
             commands::knowledge::create_knowledge_base,
             commands::presales::list_presales_opportunities,
             commands::presales::save_presales_opportunity,
+            commands::workspace::load_workspace,
+            commands::workspace::save_workspace,
             commands::knowledge::update_knowledge_base,
             commands::knowledge::delete_knowledge_base,
             commands::knowledge::list_kb_documents,

@@ -231,6 +231,7 @@ fn open_database(dir: &Path) -> Result<Database> {
         transaction.commit().context("Failed to migrate prompts schema")?;
     }
 
+    crate::commands::workspace::initialize(&conn)?;
     let secret_key = {
         let mut stmt = conn
             .prepare("SELECT id, api_key FROM knowledge_bases WHERE api_key <> ''")

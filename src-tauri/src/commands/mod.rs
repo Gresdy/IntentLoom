@@ -10,3 +10,4 @@ pub mod product_changes;
 pub mod projects;
 pub mod prompts;
 pub mod sessions;
+pub mod workspace;

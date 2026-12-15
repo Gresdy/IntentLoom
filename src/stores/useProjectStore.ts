@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
 import type { ProjectConfig } from "./skillTypes";
 
 interface ProjectState {
@@ -12,13 +11,12 @@ interface ProjectState {
 }
 
 export const useProjectStore = create<ProjectState>()(
-  persist(
-    (set, get) => ({
+  (set, get) => ({
       projects: [],
       selectedProjectId: null,
 
       loadProjects: () => {
-        // Persist middleware hydrates automatically. This is a no-op kept
+        // Startup hydrates the workspace before rendering. This is kept
         // for callers that want to force a re-read from storage.
       },
 
@@ -61,13 +59,5 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       selectProject: (id) => set({ selectedProjectId: id }),
-    }),
-    {
-      name: "intentloom-projects",
-      partialize: (s) => ({
-        projects: s.projects,
-        selectedProjectId: s.selectedProjectId,
-      }),
-    }
-  )
+  })
 );

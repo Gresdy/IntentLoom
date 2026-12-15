@@ -748,7 +748,7 @@ export function useReasonixController() {
   ]);
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, attachments?: { name: string; size: number; type?: string }[]) => {
       if (activeTurn.current) return;
       let conv = getCurrentConversation();
       if (!conv) {
@@ -818,7 +818,7 @@ export function useReasonixController() {
         // conversation-level `metadata.agentId` for messages
         // created before this fix shipped.
         agentId: cli,
-        metadata: { agentId: cli },
+        metadata: { agentId: cli, attachments },
       };
       addMessageToCurrent(userMessage);
       // Keep messageStore.messages in lockstep with the
