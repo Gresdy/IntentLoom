@@ -5,7 +5,7 @@ import {
   isCaretOnLastLine,
 } from "@/chat/messageHistory";
 import type { KeyboardEvent } from "react";
-import { ArrowUp, Square, Paperclip, X, FolderOpen } from "lucide-react";
+import { ArrowUp, Square, Paperclip, X, FolderOpen, Plus, Clock3 } from "lucide-react";
 import type { AppId } from "../../shared/types";
 import type { CliOption } from "../../lib/cliCapabilities";
 import type { ModelOption } from "../../config/cliPresets";
@@ -19,6 +19,8 @@ import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, matchSlashCommands, type Slas
 export type ChatDraft = { text: string; files: { name: string; size: number; type?: string }[] };
 
 interface ComposerProps {
+  centered?: boolean;
+  scheduleContext?: string;
   promptRef?: React.Ref<{ insert: (text: string) => void }>;
   initialDraft?: ChatDraft;
   onDraftChange?: (draft: ChatDraft) => void;
@@ -85,7 +87,7 @@ interface ComposerProps {
 }
 
 export function Composer({
-  promptRef, initialDraft, onDraftChange,
+  centered, scheduleContext, promptRef, initialDraft, onDraftChange,
   running,
   stopping = false,
   cli,
@@ -106,6 +108,21 @@ export function Composer({
   cwd,
   onPickWorkspace,
 }: ComposerProps) {
+  const openclawTarget=useOpenclawSessionStore(s=>s.session);
+  const timerScope=JSON.stringify([scheduleContext,cli,cli==="openclaw"?openclawTarget:null]);
+  const [actions,setActions]=useState<"menu"|"timer">();
+  const [when,setWhen]=useState("");
+  const [schedule,setSchedule]=useState<{at:number;context?:string;message:string}>();
+  const [alert,setAlert]=useState("");
+  const plusRef=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    if(!actions)return;
+    const dismiss=(e:PointerEvent)=>{if(!plusRef.current?.contains(e.target as Node))setActions(undefined)};
+    const esc=(e:globalThis.KeyboardEvent)=>{if(e.key==="Escape")setActions(undefined)};
+    document.addEventListener("pointerdown",dismiss);
+    document.addEventListener("keydown",esc);
+    return ()=>{document.removeEventListener("pointerdown",dismiss);document.removeEventListener("keydown",esc)};
+  },[actions]);
   const [text, setText] = useState(initialDraft?.text ?? "");
   const [showSlashMenu, setShowSlashMenu] = useState(false);
   const [slashActive, setSlashActive] = useState(0);
@@ -308,6 +325,37 @@ export function Composer({
     setAttachedFiles([]);
   }, [text, onSend, onCommand, resolveSlashCommand, attachedFiles, resetHistoryNav]);
 
+  // Local one-shot sends expire with the composer. Never redirect a queued prompt.
+  useEffect(()=>{
+    if(!schedule)return;
+    if(schedule.context!==timerScope || schedule.message!==text || running || !isAvailable || attachedFiles.length){
+      setSchedule(undefined);
+      setAlert("消息或运行环境已更改，定时发送已取消。");
+      return;
+    }
+    const timer=window.setTimeout(()=>{
+      setSchedule(undefined);
+      if(Date.now()-schedule.at>60000){
+        setAlert("已错过发送时间，消息保留在输入框中。");
+        return;
+      }
+      handleSubmit();
+    },Math.max(0,Math.min(schedule.at-Date.now(),2147483647)));
+    return ()=>window.clearTimeout(timer);
+  },[schedule,timerScope,text,running,isAvailable,attachedFiles,handleSubmit]);
+
+  async function pickFiles(){
+    setActions(undefined);
+    try{
+      const {open}=await import("@tauri-apps/plugin-dialog");
+      const result=await open({multiple:true,directory:false,title:"选择要引用的本地文件"});
+      if(!result)return;
+      const files=Array.isArray(result)?result:[result];
+      setText(old=>[old,...files.map(path=>"@"+JSON.stringify(path))].filter(Boolean).join("\n"));
+      taRef.current?.focus();
+    }catch{setAlert("无法打开文件选择器，请重试。")}
+  }
+
   // T6 chat parity — IME composition guard. AionUi ports the
   // same hook so that Enter used to commit a pinyin / kana
   // candidate does not also fire `handleSubmit`. See
@@ -317,6 +365,7 @@ export function Composer({
   const { onCompositionStart, onCompositionEnd, guardKeyDown } = useCompositionInput();
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (schedule && e.key === "Enter") { e.preventDefault(); return; }
       // 斜杠菜单导航
       if (showSlashMenu) {
         if (e.key === "ArrowDown") {
@@ -404,7 +453,7 @@ export function Composer({
         return;
       }
     },
-    [showSlashMenu, slashMatches, slashActive, handleSubmit, onCommand]
+    [showSlashMenu, slashMatches, slashActive, handleSubmit, onCommand, schedule]
   );
 
   return (
@@ -474,7 +523,7 @@ export function Composer({
           onPaste={handlePaste}
           placeholder={
             isAvailable
-              ? "输入消息... (/ 查看命令)"
+              ? (centered ? "发送消息、引用文件、打开文件夹、定时发送，或输入 / 唤起命令…" : "输入消息... (/ 查看命令)")
               : `${cli} 暂未安装或不可用 — 请在 “AI 助手” 面板安装或切换引擎`
           }
           rows={1}
@@ -500,8 +549,29 @@ export function Composer({
 
         {cli === "openclaw" && <OpenclawSessionPicker />}
 
+        {alert&&<div className="composer-note" role="alert">{alert}<button onClick={()=>setAlert("")}>关闭</button></div>}
+        {schedule&&<div className="composer-note" role="status">定时发送 · {new Date(schedule.at).toLocaleString()}<button onClick={()=>setSchedule(undefined)}>取消定时</button></div>}
         {/* 操作按钮 */}
         <div className="composer__actions">
+          <div className="composer-add" ref={plusRef}>
+            <button type="button" className="composer-plus" disabled={running} aria-label="添加文件或任务" aria-expanded={!!actions} onClick={()=>setActions(actions?undefined:"menu")}><Plus size={16}/></button>
+            {actions==="menu"&&<div className="composer-add-panel">
+              <button type="button" onClick={pickFiles}><Paperclip size={14}/>引用本地文件</button>
+              {onPickWorkspace&&<button type="button" onClick={()=>{setActions(undefined);onPickWorkspace()}}><FolderOpen size={14}/>打开文件夹</button>}
+              <button type="button" onClick={()=>setActions("timer")}><Clock3 size={14}/>定时发送</button>
+            </div>}
+            {actions==="timer"&&<div className="composer-add-panel composer-timer">
+              <strong>单次定时发送</strong>
+              <input aria-label="发送时间" type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/>
+              <small>仅在本页运行。退出、切换会话、修改消息或切换模型会取消发送。</small>
+              {(!text.trim()||text.trim().startsWith("/")||attachedFiles.length>0)&&<small>请先输入普通文本消息，不支持附件和斜杠命令。</small>}
+              <button type="button" disabled={!text.trim()||!isAvailable||text.trim().startsWith("/")||!!attachedFiles.length||!(Date.parse(when)>Date.now())} onClick={()=>{
+                const at=Date.parse(when);
+                if(!(at>Date.now())||at-Date.now()>2147483647){setAlert("请选择未来 24 天内的时间。");return}
+                setSchedule({at,message:text,context:timerScope});setActions(undefined);setAlert("");
+              }}>确认定时发送</button>
+            </div>}
+          </div>
           {/* 模式(左侧) */}
           <div className="composer__prefs composer__prefs--left">
             {modeSpec && (
@@ -543,7 +613,7 @@ export function Composer({
               `未选择工作目录` placeholder that used to live in
               the topbar.
             */}
-            {onPickWorkspace && (
+            {!centered && onPickWorkspace && (
               <button
                 type="button"
                 className={
@@ -592,7 +662,7 @@ export function Composer({
               <button
                 className="composer__send"
                 onClick={handleSubmit}
-                disabled={!text.trim() || !isAvailable}
+                disabled={!text.trim() || !isAvailable || !!schedule}
                 title={
                   isAvailable
                     ? "发送 (Enter)"
