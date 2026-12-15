@@ -232,14 +232,7 @@ export const ReasonixApp: React.FC = () => {
   // right; they now render in `.main` directly, so the
   // active-nav state itself is the "panel is open" signal.
   const isMainView = activeNav !== "chat";
-  // Sidebar expands on hover and stays expanded for the active item. A
-  // user-driven pin (Ctrl+B / Ctrl+/) keeps it open regardless of
-  // hover or active state — the three sources OR together so any one
-  // is enough to show the expanded form.
-  const [isSidebarHovered, setIsSidebarHovered] = useState(false);
-  const [isSidebarPinned, setIsSidebarPinned] = useState(false);
-  const isSidebarExpanded =
-    isSidebarHovered || isSidebarPinned || isMainView;
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(true);
   const settingsOpen = searchParams.get("view") === "settings";
   // 设置弹框默认落点 tab。?view=settings&tab=agents 这样的 URL 会
   // 同步在 SettingsDrawer 里高亮对应 tab,这样顶栏设置按钮、命令面板、
@@ -506,12 +499,12 @@ export const ReasonixApp: React.FC = () => {
         newSession();
       } else if (mod && e.key === "b") {
         e.preventDefault();
-        setIsSidebarPinned((v) => !v);
+        setIsSidebarExpanded((v) => !v);
       } else if (mod && e.key === "/") {
         // Alias for Ctrl+B — common in editors (e.g. VSCode's sidebar
         // toggle) so muscle memory carries over. Keep both bindings.
         e.preventDefault();
-        setIsSidebarPinned((v) => !v);
+        setIsSidebarExpanded((v) => !v);
       } else if (mod && e.shiftKey && e.key === "T") {
         e.preventDefault();
         setThemeMode(themeMode === "dark" ? "light" : "dark");
@@ -684,20 +677,18 @@ export const ReasonixApp: React.FC = () => {
         className={`sidebar${isSidebarExpanded ? " sidebar--expanded" : ""}`}
         data-testid="sidebar"
         data-tour="sidebar"
-        onMouseEnter={() => setIsSidebarHovered(true)}
-        onMouseLeave={() => setIsSidebarHovered(false)}
       >
         <div className="sidebar__header">
           <div className="sidebar__logo">I</div>
           <span className="sidebar__title">IntentLoom</span>
           <button
             className="sidebar__toggle"
-            onClick={() => setIsSidebarPinned((v) => !v)}
-            title={isSidebarPinned ? "取消固定侧边栏 (Ctrl+B)" : "固定侧边栏 (Ctrl+B)"}
-            aria-label={isSidebarPinned ? "取消固定侧边栏" : "固定侧边栏"}
-            aria-pressed={isSidebarPinned}
+            onClick={() => setIsSidebarExpanded((v) => !v)}
+            title={isSidebarExpanded ? "收起侧边栏 (Ctrl+B)" : "展开侧边栏 (Ctrl+B)"}
+            aria-label={isSidebarExpanded ? "收起侧边栏" : "展开侧边栏"}
+            aria-expanded={isSidebarExpanded}
           >
-            {isSidebarPinned ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
+            {isSidebarExpanded ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
           </button>
         </div>
 
