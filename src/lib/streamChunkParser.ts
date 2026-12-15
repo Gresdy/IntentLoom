@@ -53,7 +53,7 @@ export type ParsedChunk =
   | { kind: "text"; text: string; mode?: "delta" | "snapshot" }
   | { kind: "thinking"; text: string; mode?: "delta" | "snapshot" }
   | { kind: "tool_call"; tool: ToolCall }
-  | { kind: "tool_response"; id: string; result: unknown }
+  | { kind: "tool_response"; id: string; result: unknown; failed?: boolean }
   | { kind: "plan"; plan: PlanState }
   | { kind: "permission"; id: string; tool: string; args: unknown }
   | { kind: "notice"; level: "info" | "warn" | "error"; text: string }
@@ -73,6 +73,7 @@ export type ParsedChunk =
  */
 export function parseStreamChunk(
   raw: string | null | undefined,
+  onInit?: (model?: string, tools?: string[]) => void,
 ): ParsedChunk[] {
   if (!raw) return [];
   const trimmed = raw.trim();
@@ -144,6 +145,11 @@ export function parseStreamChunk(
     Array.isArray(event.message.content)
   ) {
     const chunks = parseAssistantContent(event.message.content);
+    if (typeof event.parent_tool_use_id === "string") {
+      for (const chunk of chunks) {
+        if (chunk.kind === "tool_call") chunk.tool.parentId = event.parent_tool_use_id;
+      }
+    }
     if (chunks.length > 0) return chunks;
     // Fall through: an assistant event with no recognised
     // content blocks should still be ignored (not surfaced as
@@ -160,6 +166,10 @@ export function parseStreamChunk(
     if (chunks.length > 0) return chunks;
   }
   if (event.type === "system") {
+    if (event.subtype === "init") {
+      onInit?.(typeof event.model === "string" ? event.model : undefined,
+        Array.isArray(event.tools) ? event.tools.filter((t: unknown) => typeof t === "string") : undefined);
+    }
     // Session metadata — model, tools, mcp_servers, etc. We
     // surface a no-op control so the controller can record
     // it (useful for the LoomPanel "last session at" line)
@@ -286,6 +296,7 @@ export function parseStreamChunk(
         {
         kind: "tool_response",
         id: String(item.id ?? ""),
+        ...(item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0) ? { failed: true } : {}),
         result: {
           command: item.command,
           aggregated_output: item.aggregated_output,
@@ -369,6 +380,7 @@ export function parseStreamChunk(
         kind: "tool_response",
         id: String(event.id ?? event.tool_use_id ?? ""),
         result: event.result ?? event.content ?? null,
+      ...(event.is_error || event.status === "error" ? { failed: true } : {}),
         },
       ];
     }
@@ -455,7 +467,10 @@ export function parseStreamChunk(
     if (typeof text === "string") return [{ kind: "thinking", text }];
   }
   if (t === "tool_call" || t === "tool_use") {
-    return [parseGenericToolCall(event)];
+    const call = parseGenericToolCall(event);
+    const parent = event.parent_tool_use_id ?? event.parent_id ?? event.parentId;
+    if (call.kind === "tool_call" && typeof parent === "string") call.tool.parentId = parent;
+    return [call];
   }
   if (t === "tool_response" || t === "tool_result") {
     return [
@@ -463,6 +478,7 @@ export function parseStreamChunk(
       kind: "tool_response",
       id: String(event.id ?? ""),
       result: event.result ?? event.content ?? null,
+      ...(event.is_error || event.status === "error" ? { failed: true } : {}),
       },
     ];
   }
@@ -544,6 +560,7 @@ function parseUserContent(content: any[]): ParsedChunk[] {
     out.push({
       kind: "tool_response",
       id: String(block.tool_use_id ?? ""),
+      ...(block.is_error ? { failed: true } : {}),
       result,
     });
   }

@@ -14,6 +14,7 @@ import {
 import { getModeSpec } from "@/lib/cliCapabilities";
 import { resolveOpenclawSession } from "@/stores/useOpenclawSessionStore";
 import { useProductChangesStore } from "@/lib/useProductChanges";
+import { recordTrace, type TurnTrace } from "./turnTrace";
 import { parseStreamChunk } from "@/lib/streamChunkParser";
 import { useToastStore } from "@/lib/useToast";
 import { useTestItemsStore } from "@/lib/testItemsStore";
@@ -36,6 +37,7 @@ export type ReasonixItem =
       id: string;
       text: string;
       streaming?: boolean;
+      trace?: TurnTrace;
       reasoning?: string;
       toolCalls?: ToolCall[];
       agentId?: string;
@@ -328,6 +330,7 @@ type ChatStreamEvent =
   | { type: "chunk"; turnId: string; line: string };
 
 interface ChatTurn {
+  trace: TurnTrace;
   id: string;
   conversationId: string;
   started: boolean;
@@ -458,6 +461,7 @@ export function useReasonixController() {
           id: msg.id,
           text: msg.content,
           streaming: isLiveAssistant,
+          trace: msg.trace,
           reasoning: isLiveAssistant
             ? currentThinking || msg.thinking
             : msg.thinking,
@@ -587,6 +591,13 @@ export function useReasonixController() {
 
   const releaseTurn = useCallback((turn: ChatTurn) => {
     if (activeTurn.current !== turn) return;
+    const store = useConversationStore.getState();
+    if (store.currentConversationId === turn.conversationId) {
+      const calls = turn.trace.calls.map((call, index) =>
+        index === turn.trace.calls.length - 1 && !call.tools.length ? { ...call, text: undefined } : call
+      );
+      store.updateLastMessage({ trace: { ...turn.trace, calls, endedAt: Date.now() } });
+    }
     activeTurn.current = undefined;
     setStopping(false);
     setStreaming(false);
@@ -620,17 +631,25 @@ export function useReasonixController() {
 
       if (payload.type === "chunk") {
         if (getCurrentConversation()?.id !== turn.conversationId) return;
-        const chunks = parseStreamChunk(payload.line);
-        if (chunks.length === 0) {
-          appendContent(stripSkillSuggest(stripThinkTags(payload.line)));
-          return;
-        }
+        const chunks = parseStreamChunk(payload.line, (model, availableTools) => {
+          turn.trace = { ...turn.trace, model: model ?? turn.trace.model, availableTools };
+          updateLastMessage({ trace: turn.trace });
+        });
+        if (!chunks.length) chunks.push({ kind: "text", text: payload.line });
+        const now = Date.now();
 
         for (const chunk of chunks) {
           switch (chunk.kind) {
             case "text": {
               finishThinking();
               const text = stripSkillSuggest(stripThinkTags(chunk.text));
+              if (text) {
+                const before = turn.trace;
+                turn.trace = recordTrace(before, { ...chunk, text }, now);
+                if (before.calls.length !== turn.trace.calls.length || !before.calls[before.calls.length - 1]?.firstTextAt) {
+                  updateLastMessage({ trace: turn.trace });
+                }
+              }
               if (chunk.mode === "snapshot") replaceContent(text);
               else appendContent(text);
               break;
@@ -640,17 +659,23 @@ export function useReasonixController() {
               if (chunk.mode === "snapshot") updateThinkingContent(chunk.text);
               else appendThinking(chunk.text);
               break;
-            case "tool_call":
+            case "tool_call": {
               finishThinking();
-              addToolCall(chunk.tool);
+              const previous = useMessageStore.getState().currentToolCalls.find(t => t.id === chunk.tool.id);
+              turn.trace = recordTrace(turn.trace, chunk, now);
+              updateLastMessage({ trace: turn.trace });
+              addToolCall({ ...chunk.tool, startedAt: previous?.startedAt ?? now,
+                ...(chunk.tool.status === "completed" || chunk.tool.status === "error" ? { endedAt: now } : {}) });
               break;
+            }
             case "tool_response":
+              turn.trace = recordTrace(turn.trace, chunk, now);
               addToolResponse({
                 toolCallId: chunk.id,
-                status: "success",
+                status: chunk.failed ? "error" : "success",
                 result: chunk.result,
               });
-              if (chunk.id) updateToolCall(chunk.id, { status: "completed", result: chunk.result });
+              if (chunk.id) updateToolCall(chunk.id, { status: chunk.failed ? "error" : "completed", result: chunk.result, endedAt: now });
               break;
             case "plan":
               setPlan(chunk.plan);
@@ -763,7 +788,9 @@ export function useReasonixController() {
         return;
       }
 
+      const modelId = effectiveModelForCli(useModelStore.getState(), cli);
       const turn: ChatTurn = {
+        trace: { model: modelId || undefined, workspace: cwd, calls: [{ startedAt: Date.now(), tools: [] }] },
         id: crypto.randomUUID(),
         conversationId: conv.id,
         started: false,
@@ -822,6 +849,7 @@ export function useReasonixController() {
         position: "left" as const,
         agentId: cli,
         metadata: { agentId: cli },
+        trace: turn.trace,
       };
       addMessageToCurrent(assistantMessage);
       useMessageStore.getState().addMessage(assistantMessage);
@@ -890,7 +918,7 @@ export function useReasonixController() {
         // `None` for CLIs that do not have a picker
         // (hermes / openclaw) — the adapters ignore the field
         // in that case, so passing `null` is harmless.
-        const modelId = effectiveModelForCli(useModelStore.getState(), cli);
+
         // mode / reasoning / model are all read from the
         // composer prefs + model stores at send time. We pull
         // the maps once via `getState()` and hand them to the

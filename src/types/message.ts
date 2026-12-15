@@ -13,6 +13,7 @@ export interface Message {
    * that pre-date this fix.
    */
   agentId?: string;
+  trace?: import("@/lib/turnTrace").TurnTrace;
   toolCalls?: ToolCall[];
   toolResponses?: ToolResponse[];
   thinking?: any;
@@ -43,6 +44,9 @@ export interface MessageMetadata {
 }
 
 export interface ToolCall {
+  startedAt?: number;
+  endedAt?: number;
+  parentId?: string;
   id: string;
   name: string;
   arguments: any;

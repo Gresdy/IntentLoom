@@ -290,4 +290,26 @@ describe("think-tag strip on streamed text (T9)", () => {
     }
   });
 
+
+  it("records actual stream boundaries and nested tool timing without saving the CLI envelope", async () => {
+    const c = await mountController();
+    try {
+      await c.send("inspect");
+      act(() => {
+        c.emitChunk(JSON.stringify({ type:"system",subtype:"init",model:"test-model",tools:["Read"],extra:"omit-this" }));
+        c.emitChunk(JSON.stringify({ type:"assistant",parent_tool_use_id:"root",message:{content:[
+          {type:"text",text:"checking"},{type:"tool_use",id:"sub",name:"Read",input:{}}
+        ]}}));
+        c.emitChunk(JSON.stringify({type:"user",message:{content:[{type:"tool_result",tool_use_id:"sub",content:"ok"}]}}));
+        c.emitChunk(JSON.stringify({type:"text",text:"done"}));
+        c.emitTurnEvent("finished");
+      });
+      const message=useConversationStore.getState().getCurrentConversation()!.messages[1];
+      expect(message.trace?.calls).toHaveLength(2);
+      expect(message.trace?.calls[0].text).toBe("checking");
+      expect(message.trace?.model).toBe("test-model");
+      expect(message.toolCalls?.[0]).toMatchObject({parentId:"root",startedAt:expect.any(Number),endedAt:expect.any(Number)});
+      expect(JSON.stringify(message.trace)).not.toContain("omit-this");
+    } finally { c.unmount(); }
+  });
 });
