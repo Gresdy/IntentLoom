@@ -13,7 +13,6 @@ import {
 } from "@/stores/useComposerPrefsStore";
 import { getModeSpec } from "@/lib/cliCapabilities";
 import { resolveOpenclawSession } from "@/stores/useOpenclawSessionStore";
-import { buildArtifactSummary, hasAnyArtifact } from "@/lib/artifactTally";
 import type { ArtifactTally } from "@/lib/artifactTally";
 import { useProductChangesStore } from "@/lib/useProductChanges";
 import { parseStreamChunk } from "@/lib/streamChunkParser";
@@ -372,7 +371,6 @@ export function useReasonixController() {
     currentToolCalls,
     currentPermission,
     setStreaming,
-    summaryByConversation,
     notices,
     addToolCall,
     addToolResponse,
@@ -386,7 +384,6 @@ export function useReasonixController() {
     beginThinking,
     finishThinking,
     addNotice,
-    setSummary,
     resetCurrentStream,
   } = useMessageStore();
 
@@ -511,24 +508,6 @@ export function useReasonixController() {
       });
     }
 
-    if (currentConversationId) {
-      const tally = summaryByConversation[currentConversationId];
-      if (tally && hasAnyArtifact(tally)) {
-        result.push({
-          kind: "summary",
-          id: `summary-${currentConversationId}`,
-          tally,
-          agentId: fallbackAgentId,
-        });
-      }
-    }
-
-    // In-conversation notices (Hermes auth / network banners,
-    // T6). We push them after the per-conversation summary so
-    // they render at the bottom of the transcript where a
-    // "the upstream rejected your request" banner is the
-    // natural place to look. The Transcript already styles
-    // the `notice` kind with a red border / soft background.
     for (const n of notices) {
       result.push({
         kind: "notice",
@@ -558,7 +537,6 @@ export function useReasonixController() {
     currentPermission,
     currentConversation,
     currentConversationId,
-    summaryByConversation,
     notices,
   ]);
 
@@ -710,8 +688,6 @@ export function useReasonixController() {
           });
         }
 
-        const tally = buildArtifactSummary(currentToolCalls);
-        if (hasAnyArtifact(tally)) setSummary(conv.id, tally);
         const agentId = conv.metadata?.agentId ?? useModelStore.getState().currentApp ?? "claude";
         void useProductChangesStore.getState().recordBatch(conv.id, agentId, currentToolCalls);
       }
@@ -744,7 +720,6 @@ export function useReasonixController() {
     updateToolCall,
     setPlan,
     setPermission,
-    setSummary,
     resetCurrentStream,
   ]);
 

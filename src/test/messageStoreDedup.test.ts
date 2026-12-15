@@ -29,7 +29,6 @@ const resetStores = () => {
     currentPlan: null,
     currentUsage: null,
     currentThinkingMeta: null,
-    summaryByConversation: {},
     notices: [],
   } as any);
   useConversationStore.setState({

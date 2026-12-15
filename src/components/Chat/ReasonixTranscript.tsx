@@ -18,6 +18,7 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import type { ReasonixItem } from "../../lib/reasonixAdapter";
 import { ChevronRight, Loader2, FileEdit, Pencil, RefreshCw, Check, X } from "lucide-react";
+import { buildArtifactSummary } from "@/lib/artifactTally";
 import { ConversationSummary } from "../Loom/ConversationSummary";
 import { ThinkingDisplay } from "./ThinkingDisplay";
 import { ToolGroupCard } from "./ToolGroupCard";
@@ -562,6 +563,13 @@ export function AssistantMessageRow({
   onRegenerate?: (messageId: string) => void;
 }) {
   const canRegenerate = Boolean(onRegenerate) && !streaming;
+  // Keep the summary inside its owning message, including after reload or regeneration.
+  const summary = useMemo(() => {
+    if (streaming || !toolCalls?.length) return null;
+    return buildArtifactSummary(toolCalls.filter(tool =>
+      tool.status === "completed" && typeof tool.name === "string"
+    ));
+  }, [streaming, toolCalls]);
   return (
     <div className="assistant-message" data-message-id={id}>
       <AssistantMessageBody
@@ -572,6 +580,7 @@ export function AssistantMessageRow({
         toolCalls={toolCalls}
         createdAt={createdAt}
       />
+      {summary && <ConversationSummary summary={summary} />}
       {canRegenerate && (
         <div className="msg__actions msg__actions--assistant" data-testid="assistant-message-actions">
           <button

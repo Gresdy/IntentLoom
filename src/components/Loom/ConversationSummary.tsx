@@ -1,14 +1,4 @@
-// End-of-conversation artifact card. Renders the tally of files
-// added / modified / deleted and commands run during a single turn.
-// Triggered by `ai-stream-end` in `useReasonixController`; the parent
-// transcript only mounts it when `summary` is set on the item.
-//
-// Each row (新增 / 修改 / 删除 / 执行) is now a click-to-expand
-// disclosure: the header shows just the count, and clicking reveals
-// the actual file paths or command strings collected by
-// `buildArtifactSummary`. The "本对话已完成" header itself stays
-// static — it's the conversation-level status, not a per-row summary.
-
+// Expand the completed actions of a single assistant message.
 import { useState } from "react";
 import { FileEdit, FilePlus2, FileX2, Terminal, CheckCircle2, ChevronRight } from "lucide-react";
 import type { ArtifactTally } from "@/lib/artifactTally";
@@ -105,10 +95,10 @@ export function ConversationSummary({ summary }: { summary: ArtifactTally }) {
   const toggle = (key: RowKey) => setExpandedRow(expandedRow === key ? null : key);
 
   return (
-    <div className="conv-summary" role="status" aria-label="本对话产物">
+    <div className="conv-summary" role="status" aria-label="本轮操作摘要">
       <div className="conv-summary__head">
         <CheckCircle2 size={14} />
-        本对话已完成
+        本轮操作记录
       </div>
       <ul className="conv-summary__rows">
         {summary.added > 0 && (

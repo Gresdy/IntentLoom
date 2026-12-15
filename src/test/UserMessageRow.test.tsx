@@ -189,3 +189,22 @@ it("shows streamed answer text even after reasoning and tool calls", () => {
   expect(screen.queryByText("internal")).toBeNull();
   expect(screen.queryByText("工具调用完成")).toBeNull();
 });
+
+it("keeps the date command with its answer across follow-up, completion and regeneration", () => {
+  const tool: ToolCall = { id: "date", name: "Bash", kind: "execute", status: "completed", arguments: { command: "date" } };
+  const conversation = (streaming: boolean, keepTool = true) => <>
+    <AssistantMessageRow id="time" text="17:49" toolCalls={keepTool ? [tool] : []} />
+    <UserMessageRow id="followup" text="你是谁" />
+    <AssistantMessageRow id="identity" text={streaming ? "" : "我是助手"} streaming={streaming} />
+  </>;
+  const { rerender } = render(conversation(true));
+  const card = screen.getByLabelText("本轮操作摘要");
+  expect(card.closest("[data-message-id]")?.getAttribute("data-message-id")).toBe("time");
+  fireEvent.click(screen.getByText("执行 1 个命令"));
+  expect(screen.getByText("date")).toBeTruthy();
+  rerender(conversation(false));
+  expect(screen.getAllByLabelText("本轮操作摘要")).toEqual([card]);
+  rerender(conversation(false, false));
+  expect(screen.queryByText("date")).toBeNull();
+  expect(screen.queryByLabelText("本轮操作摘要")).toBeNull();
+});

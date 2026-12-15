@@ -8,7 +8,6 @@ import type {
   TokenUsage,
 } from "@/types/message";
 import type { ThinkingProcess } from "@/shared/thinking";
-import type { ArtifactTally } from "@/lib/artifactTally";
 import { useConversationStore } from "./conversationStore";
 
 /**
@@ -69,11 +68,6 @@ interface MessageState {
    */
   currentThinkingMeta: ThinkingMeta | null;
 
-  // End-of-conversation artifact summary, keyed by conversation id.
-  // Written by the streaming controller on `ai-stream-end`; read by
-  // the transcript to render a one-time ConversationSummary card.
-  summaryByConversation: Record<string, ArtifactTally>;
-
   /**
    * Notices emitted during the current turn — Hermes auth
    * failures, network errors, etc. Cleared on every new turn
@@ -127,9 +121,6 @@ interface MessageState {
   // Usage actions
   setUsage: (usage: TokenUsage | null) => void;
 
-  // Summary actions
-  setSummary: (conversationId: string, tally: ArtifactTally) => void;
-
   // Notice actions
   addNotice: (level: ConversationNotice["level"], text: string) => void;
   clearNotices: () => void;
@@ -152,7 +143,6 @@ export const useMessageStore = create<MessageState>((set, get) => ({
   currentPlan: null,
   currentUsage: null,
   currentThinkingMeta: null,
-  summaryByConversation: {},
   notices: [],
 
   addMessage: (message) => {
@@ -345,15 +335,6 @@ export const useMessageStore = create<MessageState>((set, get) => ({
   
   setUsage: (usage) => {
     set({ currentUsage: usage });
-  },
-
-  setSummary: (conversationId, tally) => {
-    set((state) => ({
-      summaryByConversation: {
-        ...state.summaryByConversation,
-        [conversationId]: tally,
-      },
-    }));
   },
 
   addNotice: (level, text) => {
