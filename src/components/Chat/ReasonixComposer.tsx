@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useImperativeHandle, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useCompositionInput } from "@/hooks/useCompositionInput";
 import {
   isCaretOnFirstLine,
@@ -19,6 +19,7 @@ import { SlashCommandMenu, DEFAULT_SLASH_COMMANDS, matchSlashCommands, type Slas
 export type ChatDraft = { text: string; files: { name: string; size: number; type?: string }[] };
 
 interface ComposerProps {
+  promptRef?: React.Ref<{ insert: (text: string) => void }>;
   initialDraft?: ChatDraft;
   onDraftChange?: (draft: ChatDraft) => void;
   running: boolean;
@@ -84,7 +85,7 @@ interface ComposerProps {
 }
 
 export function Composer({
-  initialDraft, onDraftChange,
+  promptRef, initialDraft, onDraftChange,
   running,
   stopping = false,
   cli,
@@ -132,6 +133,14 @@ export function Composer({
   const [isDragging, setIsDragging] = useState(false);
   const dragCounter = useRef(0);
   const taRef = useRef<HTMLTextAreaElement>(null);
+
+  useImperativeHandle(promptRef, () => ({
+    insert(prompt) {
+      setText(previous => previous ? previous + "\n" + prompt : prompt);
+      setHistoryIndex(-1);
+      taRef.current?.focus();
+    },
+  }), []);
 
   // 检测斜杠命令
   const slashQuery = useMemo(() => {

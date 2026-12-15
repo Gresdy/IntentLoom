@@ -14,6 +14,7 @@ import { seedTestDemo, clearTestDemo } from "./lib/testDemo";
 import { ConversationTrace } from "./components/Chat/ConversationTrace";
 import { Transcript } from "./components/Chat/ReasonixTranscript";
 import { ConversationArtifactProvider } from "./chat/conversationArtifact";
+import { AgentWelcome } from "./components/Chat/AgentWelcome";
 import { Composer, type ChatDraft } from "./components/Chat/ReasonixComposer";
 import type { SlashCommand } from "./components/Chat/SlashCommandMenu";
 import { TopUsage } from "./components/Chat/TopUsage";
@@ -256,6 +257,7 @@ export const ReasonixApp: React.FC = () => {
     setCurrentModel,
   } = useModelStore();
   const currentConversationId = useConversationStore(selectCurrentConversationId);
+  const promptRef = useRef<{ insert: (text: string) => void }>(null);
   const drafts = useRef(new Map<string, ChatDraft>());
   const draftKey = currentConversationId ?? `draft:${currentApp}`;
   const saveDraft = useCallback((draft: ChatDraft) => {
@@ -903,9 +905,13 @@ export const ReasonixApp: React.FC = () => {
               ) : <ConversationArtifactProvider conversationId={currentConversationId}>
                 <Transcript
                   items={state.items}
-                  onNewChat={newSession}
-                  onPickWorkspace={pickWorkspace}
-                  onSeedDemo={() => { clearTestDemo(); seedTestDemo(); }}
+                  welcome={<AgentWelcome
+                    id={currentApp}
+                    label={ALL_AGENTS.find(agent => agent.id === currentApp)?.label ?? currentApp}
+                    onPrompt={text => promptRef.current?.insert(text)}
+                    onPickWorkspace={pickWorkspace}
+                    onResume={openConversation}
+                  />}
                   onEditUserMessage={handleEditUserMessage}
                   onRegenerateAssistant={handleRegenerateAssistant}
                 />
@@ -926,6 +932,7 @@ export const ReasonixApp: React.FC = () => {
         <footer className="footer">
           <Composer
             key={draftKey}
+            promptRef={promptRef}
             initialDraft={drafts.current.get(draftKey)}
             onDraftChange={saveDraft}
             running={state.running}

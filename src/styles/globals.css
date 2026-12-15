@@ -1310,146 +1310,35 @@ body {
    ═══════════════════════════════════════════ */
 
 .welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  flex: 1;
+  min-height: 0;
   height: 100%;
-  padding: 40px;
-  text-align: center;
-  user-select: none;
-}
-
-.welcome__logo {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius);
-  font-size: 22px;
-  font-weight: 800;
-  margin-bottom: 16px;
-}
-
-.welcome__title {
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--fg);
-  margin: 0;
-}
-
-.welcome__tag {
-  font-size: 14px;
-  color: var(--fg-dim);
-  margin: 6px 0 20px;
-}
-
-/* 6-CLI status pills. Each pill carries a small dot whose colour
-   reflects live availability from the agent registry. The row is
-   the first thing the user sees on an empty transcript, so it
-   has to teach the "multi-CLI cockpit" affordance before any
-   example prompts do. */
-.welcome__clis {
+  overflow: auto;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: center;
-  margin: 0 auto 8px;
-  max-width: 520px;
+  padding: 24px clamp(14px, 5%, 48px);
 }
-
-.welcome__cli {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border-soft);
-  background: var(--bg-elev);
-  color: var(--fg-dim);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
+.welcome__body { width: min(100%, 510px); margin: auto; text-align: center; }
+.welcome__logo { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 18px; margin: 0 auto 10px; }
+.welcome h1 { font-size: 24px; margin: 0; color: var(--fg); }
+.welcome__status, .welcome__status button { display: flex; align-items: center; justify-content: center; gap: 7px; font-size: 12px; color: var(--fg-dim); }
+.welcome__status { margin: 8px 0 24px; }
+.welcome__status span { width: 7px; height: 7px; border-radius: 50%; }
+.welcome button { cursor: pointer; background: transparent; border: 0; }
+.welcome__status button { border-left: 1px solid var(--border); margin-left: 6px; padding-left: 13px; }
+.welcome__status button:hover { color: var(--accent); }
+.welcome__list h2 { text-align: left; font-size: 12px; font-weight: 500; color: var(--fg-dim); margin: 0 0 8px; }
+.welcome__list button {
+  width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px; margin: 6px 0; text-align: left; font-size: 13px;
+  border-radius: 10px; background: var(--bg-elev); border: 1px solid var(--border-soft); color: var(--fg);
 }
-
-.welcome__cli--ready {
-  border-color: var(--ok, #16a34a);
-  color: var(--fg);
-}
-
-.welcome__cli--missing {
-  color: var(--fg-faint);
-}
-
-.welcome__cli-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.welcome__cli-dot--ok {
-  background: var(--ok, #16a34a);
-}
-
-.welcome__cli-dot--off {
-  background: var(--del, #dc2626);
-}
-
-.welcome__cli-dot--idle {
-  background: var(--fg-faint);
-  opacity: 0.6;
-}
-
-.welcome__cli-summary {
-  font-size: 12px;
-  color: var(--fg-faint);
-  margin-bottom: 20px;
-}
-
-.welcome__hints {
-  display: flex;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-
-.welcome__hints span {
-  font-size: 12px;
-  color: var(--fg-faint);
-}
-
-.welcome__hints kbd {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-elev-2);
-  border: 1px solid var(--border);
-  font-size: 11px;
-  font-family: var(--mono);
-  margin: 0 2px;
-}
-
-.welcome__examples {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 360px;
-}
-
-.welcome__ex {
-  padding: 10px 16px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--bg-elev);
-  color: var(--fg-dim);
-  font-size: 13px;
-  cursor: pointer;
-  text-align: left;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.welcome__ex:hover {
-  border-color: var(--accent);
-  color: var(--fg);
-}
+.welcome__list button span { flex: 1; min-width: 0; }
+.welcome__list svg, .welcome__list time { color: var(--fg-faint); flex: none; font-size: 12px; }
+.welcome__recent { margin-top: 20px; }
+.welcome__recent button { background: transparent; border-color: transparent; margin: 0; padding: 8px; }
+.welcome__recent span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.welcome__list button:hover, .welcome__list button:focus-visible { border-color: var(--accent); color: var(--accent); }
+.welcome__list button:hover svg { color: inherit; }
 
 /* ═══════════════════════════════════════════
    5. Mode Indicator
