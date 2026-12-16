@@ -46,3 +46,9 @@ export function useMemoryTime(records: Memory[]) {
   }, [records, now]);
   return now;
 }
+
+export function conflictingMemories(draft:Memory, records: Memory[], now:number) {
+  const key=(s:string)=>s.normalize("NFKC").toLowerCase().replace(/\s+/g,"");
+  return records.filter(m=>m.id!==draft.id && inLayer(m,"active",now) &&
+    m.projectPath===draft.projectPath && key(m.title)===key(draft.title) && key(m.body)!==key(draft.body));
+}

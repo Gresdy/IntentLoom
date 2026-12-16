@@ -45,3 +45,9 @@ it("removes expired memories from the picker without deleting them", () => {
     vi.useRealTimers();
   }
 });
+
+import { conflictingMemories } from "@/lib/memoryLayers";
+it("flags different active statements with the same title only in scope",()=>{
+  const other={...old,id:"b",title:"语 言",body:"另一种偏好"};
+  expect(conflictingMemories(old,[other,{...other,projectPath:"/other"},{...other,expiresAt:5},old],10)).toEqual([other]);
+});

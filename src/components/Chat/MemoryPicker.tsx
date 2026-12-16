@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
-import { useWorkspaceStorage } from "@/lib/workspaceStorage";
+import { saveMemories, useWorkspaceStorage } from "@/lib/workspaceStorage";
 import { inLayer, layerOf, useMemoryTime } from "@/lib/memoryLayers";
 
 export function MemoryPicker({ insert }: { insert: (value: string) => void }) {
@@ -38,8 +38,11 @@ export function MemoryPicker({ insert }: { insert: (value: string) => void }) {
           type="button"
           key={m.id}
           onClick={() => {
-            if (inLayer(m, "active", Date.now()))
-              insert("【" + m.title + "】\n" + m.body);
+            if (!inLayer(m, "active", Date.now())) return;
+            insert("【" + m.title + "】\n" + m.body);
+            void saveMemories(useWorkspaceStorage.getState().memories.map(item =>
+              item.id === m.id ? {...item, references:(item.references ?? 0)+1,lastReferencedAt:Date.now()} : item
+            )).catch(() => { /* Workspace save failures surface in the global banner. */ });
           }}
         >
           <strong>{m.title}</strong>

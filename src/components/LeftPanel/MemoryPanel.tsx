@@ -1,3 +1,5 @@
+import { conflictingMemories } from "@/lib/memoryLayers";
+import { useProjectStore } from "@/stores/useProjectStore";
 import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useEffect, useMemo, useState } from "react";
 import { Brain, Plus, Search, Trash2 } from "lucide-react";
@@ -62,6 +64,8 @@ export function MemoryPanel({
   const [layer, setLayer] = useState<Layer>("active");
   const [days, setDays] = useState<number | null>(null);
   const [initialDays, setInitialDays] = useState<number | null>(null);
+  const projects = useProjectStore(s=>s.projects);
+  const conflicts = draft ? conflictingMemories(draft, memories, now) : [];
   const collection = useMemo(
     () =>
       candidate ? suggestions : memories.filter((m) => inLayer(m, layer, now)),
@@ -294,6 +298,7 @@ export function MemoryPanel({
                 event.preventDefault();
                 const memory = {
                   ...draft,
+                  correctedAt:memories.some(m=>m.id===draft.id && m.body!==draft.body.trim()) ? Date.now() : draft.correctedAt,
                   expiresAt:
                     days === null
                       ? draft.expiresAt
@@ -396,6 +401,14 @@ export function MemoryPanel({
                 </select>
                 <small>{t("layers.hint")}</small>
               </label>
+              <label>关联项目<select value={draft.projectPath??""} onChange={e=>setDraft({...draft,projectPath:e.target.value||undefined})}>
+                <option value="">未关联</option>{projects.map(p=><option key={p.id} value={p.path}>{p.name}</option>)}
+              </select></label>
+              <p className="memory-origin">{draft.source ? draft.source.path : "手动记录"} · 引用 {draft.references??0} 次
+                {draft.lastReferencedAt && " · 最近引用 "+new Date(draft.lastReferencedAt).toLocaleString()}
+                {draft.correctedAt && " · 最近纠正 "+new Date(draft.correctedAt).toLocaleString()}</p>
+              {!!conflicts.length && <details open><summary>可能冲突 · {conflicts.length} 条同名记忆内容不同</summary>
+                {conflicts.map(m=><p key={m.id} className="memory-origin">{m.body}</p>)}</details>}
               {draft.source && (
                 <p className="memory-origin" title={draft.source.path}>
                   {t("memory.origin", {
@@ -444,6 +457,7 @@ export function MemoryPanel({
                   </button>
                 )}
               </div>
+              {memories.some(m=>m.id===draft.id) && inLayer(draft,"active",now) && <button className="chip" type="button" disabled={busy} onClick={()=>{setDays(-1);setFeedback("保存后归档，将不再参与引用。")}}>遗忘并归档</button>}
               {feedback && (
                 <p role={writeFailed ? "alert" : "status"}>{feedback}</p>
               )}
