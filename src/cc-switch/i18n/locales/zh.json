@@ -3005,6 +3005,27 @@
       "chat": "在项目中聊天",
       "error": "无法添加目录。{{error}}"
     },
+    "graph": {
+      "title": "记忆图谱",
+      "pending": "{{count}} 条待确认",
+      "saved": "{{count}} 条记忆",
+      "prev": "上一页",
+      "next": "下一页",
+      "play": "播放动效",
+      "pause": "暂停动效",
+      "less": "缩小",
+      "more": "放大",
+      "reset": "复位",
+      "manual": "手动记录",
+      "same": "本页同源 {{count}} 条",
+      "review": "空心节点来自本地对话中的用户消息，确认保存后才会加入记忆。",
+      "hint": "选择分类筛选 · 点击亮点编辑 · 拖动平移，双击复位",
+      "empty": "点击分类创建第一条记忆，或从本地 Agent 来源提取。",
+      "library": "已保存",
+      "candidates": "对话候选",
+      "back": "返回图谱",
+      "discard": "放弃未保存的修改？"
+    },
     "memory": {
       "category": {
         "preference": "偏好",

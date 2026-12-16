@@ -3005,6 +3005,27 @@
       "chat": "Chat in project",
       "error": "Could not add the folder. {{error}}"
     },
+    "graph": {
+      "title": "Memory map",
+      "pending": "{{count}} to review",
+      "saved": "{{count}} saved",
+      "prev": "Previous page",
+      "next": "Next page",
+      "play": "Play motion",
+      "pause": "Pause motion",
+      "less": "Zoom out",
+      "more": "Zoom in",
+      "reset": "Reset view",
+      "manual": "Manual",
+      "same": "{{count}} others from this source on page",
+      "review": "Hollow nodes are local user messages. Review before saving.",
+      "hint": "Filter by category · Select a point to edit · Drag to pan, double-click to reset",
+      "empty": "Pick a category to create a memory or import from local agents.",
+      "library": "Saved",
+      "candidates": "Suggestions",
+      "back": "Back to map",
+      "discard": "Discard unsaved changes?"
+    },
     "memory": {
       "category": {
         "preference": "Preferences",

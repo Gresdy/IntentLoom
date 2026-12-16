@@ -24,7 +24,7 @@ type MemoryFile = { agent: string; name: string; path: string };
 type LoadResult<T> = { value?: T; error?: string };
 const PAGE_SIZE = 50;
 
-function suggestedCategory(text: string): MemoryCategory | undefined {
+export function suggestedCategory(text: string): MemoryCategory | undefined {
   if (/以后(?:请|别|不要)|下次(?:请|别|不要)|你(?:刚才|之前).{0,14}(?:错|误)|请(?:始终|记住|不要)|\b(?:always|never|next time)\b/i.test(text)) return "correction";
   if (/我(?:更)?(?:喜欢|偏好|习惯|希望)|请用(?:中文|英文)|\bI (?:prefer|like|want responses)\b/i.test(text)) return "preference";
   if (/我的(?:性格|沟通风格)|我(?:是个|是一个|比较)|\bI (?:tend to|am a)\b/i.test(text)) return "personality";

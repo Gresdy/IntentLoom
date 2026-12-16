@@ -3006,6 +3006,27 @@
       "chat": "在專案中聊天",
       "error": "無法加入資料夾。{{error}}"
     },
+    "graph": {
+      "title": "記憶圖譜",
+      "pending": "{{count}} 筆待確認",
+      "saved": "{{count}} 筆記憶",
+      "prev": "上一頁",
+      "next": "下一頁",
+      "play": "播放動效",
+      "pause": "暫停動效",
+      "less": "縮小",
+      "more": "放大",
+      "reset": "重設",
+      "manual": "手動記錄",
+      "same": "本頁同源 {{count}} 筆",
+      "review": "空心節點來自本機對話中的使用者訊息，確認儲存後才會加入記憶。",
+      "hint": "選擇分類篩選 · 點擊亮點編輯 · 拖曳平移，按兩下重設",
+      "empty": "選擇分類建立第一筆記憶，或從本機 Agent 來源擷取。",
+      "library": "已儲存",
+      "candidates": "對話候選",
+      "back": "返回圖譜",
+      "discard": "放棄未儲存的修改？"
+    },
     "memory": {
       "category": {
         "preference": "偏好",

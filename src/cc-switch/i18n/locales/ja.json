@@ -3005,6 +3005,27 @@
       "chat": "プロジェクトでチャット",
       "error": "フォルダーを追加できませんでした。{{error}}"
     },
+    "graph": {
+      "title": "記憶マップ",
+      "pending": "未確認 {{count}} 件",
+      "saved": "記憶 {{count}} 件",
+      "prev": "前のページ",
+      "next": "次のページ",
+      "play": "再生",
+      "pause": "一時停止",
+      "less": "縮小",
+      "more": "拡大",
+      "reset": "リセット",
+      "manual": "手動",
+      "same": "同じ出典 {{count}} 件",
+      "review": "白抜きの点は会話の候補です。確認して保存してください。",
+      "hint": "分類で絞り込み · 点を選択して編集 · ドラッグで移動",
+      "empty": "分類を選択して記憶を作成できます。",
+      "library": "保存済み",
+      "candidates": "候補",
+      "back": "マップに戻る",
+      "discard": "変更を破棄しますか？"
+    },
     "memory": {
       "category": {
         "preference": "好み",

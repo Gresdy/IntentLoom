@@ -1,0 +1,161 @@
+.memory-modes {
+  margin-bottom: 12px;
+}
+.memory-panel .memory-modes button {
+  flex: 1;
+  justify-content: center;
+}
+.memory-back {
+  margin-bottom: 14px;
+}
+.mind-map {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 440px;
+  container-type: inline-size;
+  background:
+    radial-gradient(ellipse at 36% 43%, #084d684f, transparent 42%),
+    radial-gradient(ellipse at 67% 52%, #522e9e52, transparent 46%), #070e20;
+  color: #edf6ff;
+}
+.mind-map::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(#9ebdff27 0.8px, transparent 1px) 50% 50%/18px
+    18px;
+  mask-image: linear-gradient(transparent, #000 22%, #000 78%, transparent);
+}
+.mind-map header,
+.mind-map header div,
+.mind-map footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mind-map header {
+  justify-content: space-between;
+  padding: 17px 20px 0;
+}
+.mind-map header strong {
+  font-size: 15px;
+  letter-spacing: 0.05em;
+}
+.mind-map header div:first-child svg {
+  color: #64e4ff;
+}
+.mind-map header span,
+.mind-map footer {
+  font-size: 12px;
+  color: #b3c4dd;
+}
+.mind-map header div:last-child {
+  font-size: 11px;
+  gap: 4px;
+}
+.memory-panel .mind-map button {
+  background: #ffffff08;
+  border: 1px solid #ffffff15;
+  color: #cfddf3;
+  padding: 7px;
+  cursor: pointer;
+}
+.mind-map button svg {
+  width: 14px;
+  height: 14px;
+}
+.memory-panel .mind-map button:hover {
+  background: #ffffff21;
+  color: white;
+}
+.mind-space {
+  width: 100%;
+  flex: 1;
+  min-height: 300px;
+  max-height: 62vh;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.mind-space:active {
+  cursor: grabbing;
+}
+.mind-space [role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+.mind-space [role="button"]:is(:hover, :focus-visible) {
+  filter: drop-shadow(0 0 6px currentColor);
+}
+.mind-light {
+  filter: drop-shadow(0 0 5px currentColor);
+}
+.mind-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mindbeat 3s infinite ease-in-out;
+}
+.mind-stream {
+  animation: mindflow 2s linear infinite;
+}
+.mind-map.still * {
+  animation-play-state: paused;
+}
+@keyframes mindflow {
+  to {
+    stroke-dashoffset: -42;
+  }
+}
+@keyframes mindbeat {
+  50% {
+    opacity: 0.36;
+    transform: scale(1.5);
+  }
+}
+.mind-map footer {
+  min-height: 50px;
+  padding: 12px 20px;
+  border-top: 1px solid #ffffff12;
+  background: #050c1955;
+  justify-content: center;
+  text-align: center;
+}
+.mind-map footer strong {
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: white;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mind-pulse,
+  .mind-stream {
+    animation: none;
+  }
+}
+@container (max-width:530px) {
+  .mind-space text {
+    font-size: 19px;
+  }
+  .mind-map header {
+    padding: 12px 10px 0;
+    gap: 6px;
+  }
+  .mind-map header div {
+    gap: 4px;
+  }
+}
+@media (max-width: 760px) {
+  .memory-panel:has(.mind-map) .mind-map {
+    grid-row: 1;
+  }
+  .memory-panel:has(.memory-back) .memory-editor {
+    grid-row: 1;
+  }
+}
