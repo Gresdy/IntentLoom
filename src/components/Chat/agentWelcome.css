@@ -322,3 +322,6 @@
     right: auto;
   }
 }
+
+.composer-add-panel.recall-menu {max-height:min(32vh,310px);overflow:auto;display:flex;flex-direction:column;gap:7px}
+.composer-add-panel.recall-menu button {background:var(--bg-soft);color:var(--fg);display:grid;justify-content:start;overflow-wrap:anywhere;white-space:normal}

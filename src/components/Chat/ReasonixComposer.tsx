@@ -1,3 +1,5 @@
+import { MemoryPicker } from "./MemoryPicker";
+import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
 import { useImperativeHandle, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useCompositionInput } from "@/hooks/useCompositionInput";
 import {
@@ -5,7 +7,7 @@ import {
   isCaretOnLastLine,
 } from "@/chat/messageHistory";
 import type { KeyboardEvent } from "react";
-import { ArrowUp, Square, Paperclip, X, FolderOpen, Plus, Clock3 } from "lucide-react";
+import { Brain, ArrowUp, Square, Paperclip, X, FolderOpen, Plus, Clock3 } from "lucide-react";
 import type { AppId } from "../../shared/types";
 import type { CliOption } from "../../lib/cliCapabilities";
 import type { ModelOption } from "../../config/cliPresets";
@@ -110,7 +112,8 @@ export function Composer({
 }: ComposerProps) {
   const openclawTarget=useOpenclawSessionStore(s=>s.session);
   const timerScope=JSON.stringify([scheduleContext,cli,cli==="openclaw"?openclawTarget:null]);
-  const [actions,setActions]=useState<"menu"|"timer">();
+  const {t}=useWorkspaceTranslation();
+  const [actions,setActions]=useState<"menu"|"timer"|"memory">();
   const [when,setWhen]=useState("");
   const [schedule,setSchedule]=useState<{at:number;context?:string;message:string}>();
   const [alert,setAlert]=useState("");
@@ -558,8 +561,14 @@ export function Composer({
             {actions==="menu"&&<div className="composer-add-panel">
               <button type="button" onClick={pickFiles}><Paperclip size={14}/>引用本地文件</button>
               {onPickWorkspace&&<button type="button" onClick={()=>{setActions(undefined);onPickWorkspace()}}><FolderOpen size={14}/>打开文件夹</button>}
+              <button type="button" onClick={()=>setActions("memory")}><Brain size={14}/>{t("layers.insert")}</button>
               <button type="button" onClick={()=>setActions("timer")}><Clock3 size={14}/>定时发送</button>
             </div>}
+            {actions==="memory"&&<MemoryPicker insert={value=>{
+              setText(old=>old?old+"\n"+value:value);
+              setActions(undefined);
+              taRef.current?.focus();
+            }}/>}
             {actions==="timer"&&<div className="composer-add-panel composer-timer">
               <strong>单次定时发送</strong>
               <input aria-label="发送时间" type="datetime-local" value={when} onChange={e=>setWhen(e.target.value)}/>
