@@ -349,6 +349,7 @@ export function MemoryPanel({
             view === "brain" && (
               <MemoryGraph
                 memories={visible}
+                collection={candidate ? suggestions : memories}
                 category={category}
                 candidate={candidate}
                 highlight={highlight}

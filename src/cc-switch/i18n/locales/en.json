@@ -3006,6 +3006,7 @@
       "error": "Could not add the folder. {{error}}"
     },
     "graph": {
+      "matches": "{{count}} matching",
       "network": "Knowledge graph",
       "drag": "Drag nodes · Solid lines group categories, dashed lines share a source · Connect with #tags",
       "title": "Memory map",

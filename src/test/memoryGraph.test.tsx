@@ -78,3 +78,14 @@ it("links shared tags and source conversations without connecting unrelated note
     links.filter((l) => l.target.memory === notes[2]).map((l) => l.kind),
   ).toEqual(["group"]);
 });
+
+it("keeps preference totals in both graphs when the personality filter matches nothing", () => {
+  const collection = [{id:"p", title:"language", body:"Chinese", category:"preference" as const}];
+  const {container}=render(<MemoryGraph collection={collection} memories={[]} category="personality" candidate={false} open={vi.fn()} filter={vi.fn()}/>);
+  const counts=()=>Array.from(container.querySelectorAll(".mind-space [aria-pressed]"), el=>el.getAttribute("aria-label")?.slice(-1));
+  expect(counts()).toEqual(["1","0","0","0","0"]);
+  expect(container.querySelector("header span")?.textContent).toMatch(/1.*0/);
+  fireEvent.click(container.querySelectorAll(".net-mode")[1]);
+  expect(counts()).toEqual(["1","0","0","0","0"]);
+  expect(screen.queryByRole("button",{name:"language"})).toBeNull();
+});

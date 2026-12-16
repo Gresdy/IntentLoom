@@ -150,6 +150,7 @@ const Cortex = memo(function Cortex() {
 
 type Props = {
   memories: Memory[];
+  collection?: Memory[];
   category: MemoryCategory | "";
   filter: (c: MemoryCategory | "") => void;
   open: (m: Memory) => void;
@@ -159,6 +160,7 @@ type Props = {
 const pageSize = 60;
 export function MemoryGraph({
   memories,
+  collection = memories,
   category,
   filter,
   open,
@@ -193,7 +195,7 @@ export function MemoryGraph({
     [memories, offset],
   );
   const counts = MEMORY_CATEGORY_IDS.map(
-    (id) => memories.filter((m) => (m.category ?? "other") === id).length,
+    (id) => collection.filter((m) => (m.category ?? "other") === id).length,
   );
   const index = [0, 0, 0, 0, 0];
   const nodes = shown.map((memory) => {
@@ -263,8 +265,9 @@ export function MemoryGraph({
           </button>
           <span>
             {t(candidate ? "graph.pending" : "graph.saved", {
-              count: memories.length,
+              count: collection.length,
             })}
+            {memories.length !== collection.length && " · " + t("graph.matches", { count: memories.length })}
           </span>
         </div>
         <div>
@@ -550,7 +553,7 @@ export function MemoryGraph({
                 ? "graph.review"
                 : network
                   ? "graph.drag"
-                  : memories.length
+                  : collection.length
                     ? "graph.hint"
                     : "graph.empty",
             )}
