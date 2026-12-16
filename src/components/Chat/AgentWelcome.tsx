@@ -108,7 +108,7 @@ export function AgentWelcome({
         }}
       >
         <Icon size={18} />
-        {agent.label}
+        <span>{agent.label}</span>
         {(missing || extra) && <small>{status}</small>}
         {extra && agent.id === id && <Check size={13} />}
       </button>

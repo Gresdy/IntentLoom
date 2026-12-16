@@ -5,12 +5,13 @@
   min-height: 0;
   overflow: auto;
   padding: 32px clamp(16px, 4%, 58px);
-  container-type: inline-size;
+  container-type: size;
 }
 .welcome__body {
   width: min(100%, 768px);
   min-width: 0;
-  margin: auto;
+  /* Center a typical welcome screen without re-centering as drafts or history change. */
+  margin: max(0px, 50cqh - 16rem) auto auto;
 }
 .welcome h1 {
   text-align: center;
@@ -35,12 +36,22 @@
   width: fit-content;
   max-width: 100%;
   justify-content: center;
-  flex-wrap: wrap;
   margin: 0 auto 16px;
   background: var(--landing-tint);
   border-radius: 26px;
   padding: 6px;
   gap: 4px;
+}
+.welcome-agents > button {
+  min-width: 0;
+  white-space: nowrap;
+}
+.welcome-agents > button svg {
+  flex: none;
+}
+.welcome-agents > button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .welcome-agents button,
 .welcome-folder,
@@ -299,9 +310,13 @@
   .welcome-agents {
     border-radius: 19px;
   }
+  .welcome-agents > button small {
+    display: none;
+  }
   .welcome-agents button {
     font-size: 12px;
-    padding: 7px 8px;
+    padding: 7px 6px;
+    gap: 4px;
   }
   .welcome-composer .menu__trigger {
     font-size: 12px;
