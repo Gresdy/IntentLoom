@@ -130,7 +130,7 @@ export function SettingsDrawer({
       ],
     },
     {
-      label: "AI 与扩展",
+      label: "AI 能力",
       items: [
         { id: "agents",  label: "AI 助手", icon: <Bot size={14} /> },
         { id: "knowledge", label: "知识库", icon: <BookOpen size={14} /> },
@@ -138,21 +138,21 @@ export function SettingsDrawer({
         { id: "prompts", label: "Prompts", icon: <FileCode size={14} /> },
         { id: "skills",  label: "Skills",  icon: <Sparkles size={14} /> },
         { id: "expert",  label: "专家",    icon: <Users size={14} /> },
-        { id: "mcp",     label: "MCP",     icon: <Server size={14} /> },
       ],
     },
     {
-      label: "项目与会话",
+      label: "数据与隐私",
       items: [
+        { id: "data", label: "数据管理", icon: <Database size={14} /> },
         { id: "sessions", label: "会话管理", icon: <MessageSquare size={14} /> },
         { id: "search",   label: "搜索",     icon: <SearchIcon size={14} /> },
       ],
     },
     {
-      label: "系统",
+      label: "高级设置",
       items: [
         { id: "usage", label: "用量", icon: <ChartBar size={14} /> },
-        { id: "data", label: "数据管理", icon: <Database size={14} /> },
+        { id: "mcp",     label: "MCP",     icon: <Server size={14} /> },
         { id: "logs",  label: "日志", icon: <ScrollText size={14} /> },
         { id: "about", label: "关于", icon: <Info size={14} /> },
       ],
