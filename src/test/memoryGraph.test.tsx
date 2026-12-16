@@ -56,3 +56,25 @@ it("focuses a memory, filters by category, and opens the original record", () =>
   fireEvent.click(container.querySelectorAll("[aria-pressed]")[2]);
   expect(filter).toHaveBeenCalledWith("work");
 });
+
+it("links shared tags and source conversations without connecting unrelated notes", async () => {
+  const { networkData } =
+    await import("@/components/LeftPanel/KnowledgeNetwork");
+  const notes = ["#alpha #solo", "#alpha", "unrelated"].map((body, i) => ({
+    id: String(i),
+    title: "item " + i,
+    body,
+    source: {
+      agent: "codex",
+      title: "chat",
+      path: "intentloom://chat/" + (i === 2 ? "b" : "a") + "/" + i,
+    },
+  }));
+  const { nodes, links } = networkData(notes);
+  expect(nodes.filter((n) => n.title).map((n) => n.title)).toEqual(["#alpha"]);
+  expect(links.filter((l) => l.kind === "source")).toHaveLength(1);
+  expect(links.filter((l) => l.kind === "tag")).toHaveLength(2);
+  expect(
+    links.filter((l) => l.target.memory === notes[2]).map((l) => l.kind),
+  ).toEqual(["group"]);
+});

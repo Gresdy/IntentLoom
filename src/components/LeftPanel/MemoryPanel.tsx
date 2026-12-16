@@ -48,12 +48,16 @@ export function MemoryPanel({
     () => (candidate ? candidateMemories(chats, memories) : []),
     [candidate, chats, memories],
   );
-  const visible = (candidate ? suggestions : memories).filter(
-    (memory) =>
-      (!category || (memory.category ?? "other") === category) &&
-      [memory.title, memory.body, memory.source?.title].some((value) =>
-        value?.toLowerCase().includes(search),
+  const visible = useMemo(
+    () =>
+      (candidate ? suggestions : memories).filter(
+        (memory) =>
+          (!category || (memory.category ?? "other") === category) &&
+          [memory.title, memory.body, memory.source?.title].some((value) =>
+            value?.toLowerCase().includes(search),
+          ),
       ),
+    [candidate, suggestions, memories, category, search],
   );
 
   function select(memory: Memory | null) {
@@ -344,7 +348,6 @@ export function MemoryPanel({
           ) : (
             view === "brain" && (
               <MemoryGraph
-                key={JSON.stringify([category, query, candidate])}
                 memories={visible}
                 category={category}
                 candidate={candidate}

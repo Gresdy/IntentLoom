@@ -159,3 +159,9 @@
     grid-row: 1;
   }
 }
+.memory-panel .mind-map .net-mode[data-active=true] {color:#bcfaff;background:#3bb9de22;border-color:#3bb9de55}
+.knowledge-net {touch-action:none}
+.knowledge-net .net-label {font-size:13px;paint-order:stroke;stroke:#070e20;stroke-width:4px;stroke-linejoin:round;pointer-events:none}
+.net-signal {animation: net-stream 3s linear infinite}
+@keyframes net-stream {to{stroke-dashoffset:-242}}
+@media(prefers-reduced-motion:reduce){.net-signal{animation:none}}

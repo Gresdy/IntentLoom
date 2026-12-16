@@ -1,4 +1,5 @@
-import { memo, useMemo, useRef, useState } from "react";
+import { KnowledgeNetwork } from "./KnowledgeNetwork";
+import { useEffect, memo, useMemo, useRef, useState } from "react";
 import {
   Minus,
   Plus,
@@ -169,17 +170,28 @@ export function MemoryGraph({
     [pan, setPan] = useState({ x: 0, y: 0 }),
     [paused, setPaused] = useState(false);
   const [hover, setHover] = useState<string>();
+  const [network, setNetwork] = useState(true);
+  const [revision, restart] = useState(0);
   const [page, setPage] = useState(0);
   const drag = useRef<{ x: number; y: number; scale: number } | undefined>(
     undefined,
   );
+  useEffect(() => {
+    setPage(0);
+    setHover(undefined);
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, [memories]);
   const pages = Math.max(1, Math.ceil(memories.length / pageSize));
   const current = Math.min(page, pages - 1);
   const focus = hover ?? highlight;
   const match = memories.findIndex((m) => m.id === focus);
   const offset =
     (match < 0 ? current : Math.floor(match / pageSize)) * pageSize;
-  const shown = memories.slice(offset, offset + pageSize);
+  const shown = useMemo(
+    () => memories.slice(offset, offset + pageSize),
+    [memories, offset],
+  );
   const counts = MEMORY_CATEGORY_IDS.map(
     (id) => memories.filter((m) => (m.category ?? "other") === id).length,
   );
@@ -215,6 +227,7 @@ export function MemoryGraph({
     a.source.agent === b.source?.agent;
   const related = (m: Memory) => !!selected && sameSource(selected.memory, m);
   const reset = () => {
+    restart((n) => n + 1);
     setZoom(1);
     setPan({ x: 0, y: 0 });
   };
@@ -228,7 +241,26 @@ export function MemoryGraph({
       <header>
         <div>
           <Orbit size={18} />
-          <strong>{t("graph.title")}</strong>
+          <button
+            className="net-mode"
+            data-active={network}
+            onClick={() => {
+              setNetwork(true);
+              reset();
+            }}
+          >
+            {t("graph.network")}
+          </button>
+          <button
+            className="net-mode"
+            data-active={!network}
+            onClick={() => {
+              setNetwork(false);
+              reset();
+            }}
+          >
+            {t("graph.title")}
+          </button>
           <span>
             {t(candidate ? "graph.pending" : "graph.saved", {
               count: memories.length,
@@ -300,176 +332,200 @@ export function MemoryGraph({
         <g
           transform={`translate(${380 + pan.x} ${235 + pan.y}) scale(${zoom}) translate(-380 -235)`}
         >
-          <g fill="none" stroke="#739bda" opacity=".26">
-            <ellipse
-              cx="380"
-              cy="230"
-              rx="319"
-              ry="150"
-              transform="rotate(-17 380 230)"
-              strokeDasharray="3 8"
+          {network ? (
+            <KnowledgeNetwork
+              key={revision}
+              memories={shown}
+              counts={counts}
+              candidate={candidate}
+              category={category}
+              filter={filter}
+              open={open}
+              focus={focus}
+              hover={setHover}
+              reset={reset}
+              paused={paused}
             />
-            <ellipse
-              cx="380"
-              cy="230"
-              rx="321"
-              ry="147"
-              transform="rotate(18 380 230)"
-              strokeDasharray="1 5"
-            />
-          </g>
-          <Cortex />
-          {clusters.map(([x, y, lx, ly, color], i) => {
-            const id = MEMORY_CATEGORY_IDS[i],
-              active = category === id;
-            return (
-              <g
-                key={id}
-                style={{ color }}
-                opacity={category && !active ? 0.52 : 1}
-              >
-                <path
-                  d={`M${x} ${y} Q380 200 380 254`}
-                  fill="none"
-                  stroke={color}
-                  strokeWidth="1.3"
-                  strokeDasharray="2 5"
-                  className="mind-stream"
+          ) : (
+            <>
+              <g fill="none" stroke="#739bda" opacity=".26">
+                <ellipse
+                  cx="380"
+                  cy="230"
+                  rx="319"
+                  ry="150"
+                  transform="rotate(-17 380 230)"
+                  strokeDasharray="3 8"
                 />
-                <path
-                  d={`M${x} ${y} L${(lx + x) / 2} ${ly} H${lx}`}
-                  fill="none"
-                  stroke={color}
-                  opacity=".62"
+                <ellipse
+                  cx="380"
+                  cy="230"
+                  rx="321"
+                  ry="147"
+                  transform="rotate(18 380 230)"
+                  strokeDasharray="1 5"
                 />
-                <g
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={active}
-                  aria-label={t("memory.category." + id) + " " + counts[i]}
-                  onClick={() => {
-                    filter(active ? "" : id);
-                    reset();
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      filter(active ? "" : id);
-                      reset();
-                    }
-                  }}
-                >
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={18}
-                    fill={color}
-                    opacity=".13"
-                    className="mind-pulse"
-                    style={{ animationDelay: -i * 0.45 + "s" }}
-                  />
-                  <circle cx={x} cy={y} r={10} stroke={color} fill="#101938" />
-                  <circle
-                    cx={x}
-                    cy={y}
-                    r={5}
-                    fill={color}
-                    className="mind-light"
-                  />
-                  <rect
-                    x={lx - 70}
-                    y={ly - 18}
-                    width="140"
-                    height="36"
-                    rx="12"
-                    stroke={color}
-                    strokeOpacity={active ? 1 : 0.43}
-                    fill="#0b152c"
-                  />
-                  <text
-                    x={lx}
-                    y={ly + 5}
-                    textAnchor="middle"
-                    fill={color}
-                    fontSize="14"
+              </g>
+              <Cortex />
+              {clusters.map(([x, y, lx, ly, color], i) => {
+                const id = MEMORY_CATEGORY_IDS[i],
+                  active = category === id;
+                return (
+                  <g
+                    key={id}
+                    style={{ color }}
+                    opacity={category && !active ? 0.52 : 1}
                   >
-                    {t("memory.category." + id)} · {counts[i]}
-                  </text>
-                </g>
-              </g>
-            );
-          })}
-          {nodes.map((n, i) => {
-            if (selected) return null;
-            const peer = nodes
-              .slice(0, i)
-              .find((other) => sameSource(n.memory, other.memory));
-            return peer ? (
-              <path
-                key={n.memory.id}
-                d={`M${n.x} ${n.y} Q380 230 ${peer.x} ${peer.y}`}
-                fill="none"
-                stroke="#eef6ff"
-                strokeOpacity=".54"
-                strokeDasharray="4 4"
-              />
-            ) : null;
-          })}
-          {nodes.map((n) => (
-            <g
-              key={n.memory.id}
-              opacity={
-                selected && n !== selected && !related(n.memory) ? 0.28 : 1
-              }
-            >
-              <line
-                x1={n.cx}
-                y1={n.cy}
-                x2={n.x}
-                y2={n.y}
-                stroke={n.color}
-                opacity=".84"
-              />
-              {selected && selected !== n && related(n.memory) && (
-                <line
-                  x1={selected.x}
-                  y1={selected.y}
-                  x2={n.x}
-                  y2={n.y}
-                  stroke="white"
-                  strokeDasharray="3 4"
-                />
-              )}
-              <g
-                role="button"
-                aria-label={n.memory.title}
-                tabIndex={0}
-                onFocus={() => setHover(n.memory.id)}
-                onBlur={() => setHover(undefined)}
-                onMouseEnter={() => setHover(n.memory.id)}
-                onMouseLeave={() => setHover(undefined)}
-                onClick={() => open(n.memory)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    open(n.memory);
+                    <path
+                      d={`M${x} ${y} Q380 200 380 254`}
+                      fill="none"
+                      stroke={color}
+                      strokeWidth="1.3"
+                      strokeDasharray="2 5"
+                      className="mind-stream"
+                    />
+                    <path
+                      d={`M${x} ${y} L${(lx + x) / 2} ${ly} H${lx}`}
+                      fill="none"
+                      stroke={color}
+                      opacity=".62"
+                    />
+                    <g
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={active}
+                      aria-label={t("memory.category." + id) + " " + counts[i]}
+                      onClick={() => {
+                        filter(active ? "" : id);
+                        reset();
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          filter(active ? "" : id);
+                          reset();
+                        }
+                      }}
+                    >
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={18}
+                        fill={color}
+                        opacity=".13"
+                        className="mind-pulse"
+                        style={{ animationDelay: -i * 0.45 + "s" }}
+                      />
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={10}
+                        stroke={color}
+                        fill="#101938"
+                      />
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={5}
+                        fill={color}
+                        className="mind-light"
+                      />
+                      <rect
+                        x={lx - 70}
+                        y={ly - 18}
+                        width="140"
+                        height="36"
+                        rx="12"
+                        stroke={color}
+                        strokeOpacity={active ? 1 : 0.43}
+                        fill="#0b152c"
+                      />
+                      <text
+                        x={lx}
+                        y={ly + 5}
+                        textAnchor="middle"
+                        fill={color}
+                        fontSize="14"
+                      >
+                        {t("memory.category." + id)} · {counts[i]}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
+              {nodes.map((n, i) => {
+                if (selected) return null;
+                const peer = nodes
+                  .slice(0, i)
+                  .find((other) => sameSource(n.memory, other.memory));
+                return peer ? (
+                  <path
+                    key={n.memory.id}
+                    d={`M${n.x} ${n.y} Q380 230 ${peer.x} ${peer.y}`}
+                    fill="none"
+                    stroke="#eef6ff"
+                    strokeOpacity=".54"
+                    strokeDasharray="4 4"
+                  />
+                ) : null;
+              })}
+              {nodes.map((n) => (
+                <g
+                  key={n.memory.id}
+                  opacity={
+                    selected && n !== selected && !related(n.memory) ? 0.28 : 1
                   }
-                }}
-              >
-                <circle cx={n.x} cy={n.y} r="10" fill="transparent" />
-                <circle
-                  className="mind-light"
-                  cx={n.x}
-                  cy={n.y}
-                  r={n === selected ? 8 : 5}
-                  stroke={n.color}
-                  strokeWidth="2"
-                  fill={candidate ? "#091227" : "white"}
-                  style={{ color: n.color }}
-                />
-              </g>
-            </g>
-          ))}
+                >
+                  <line
+                    x1={n.cx}
+                    y1={n.cy}
+                    x2={n.x}
+                    y2={n.y}
+                    stroke={n.color}
+                    opacity=".84"
+                  />
+                  {selected && selected !== n && related(n.memory) && (
+                    <line
+                      x1={selected.x}
+                      y1={selected.y}
+                      x2={n.x}
+                      y2={n.y}
+                      stroke="white"
+                      strokeDasharray="3 4"
+                    />
+                  )}
+                  <g
+                    role="button"
+                    aria-label={n.memory.title}
+                    tabIndex={0}
+                    onFocus={() => setHover(n.memory.id)}
+                    onBlur={() => setHover(undefined)}
+                    onMouseEnter={() => setHover(n.memory.id)}
+                    onMouseLeave={() => setHover(undefined)}
+                    onClick={() => open(n.memory)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        open(n.memory);
+                      }
+                    }}
+                  >
+                    <circle cx={n.x} cy={n.y} r="10" fill="transparent" />
+                    <circle
+                      className="mind-light"
+                      cx={n.x}
+                      cy={n.y}
+                      r={n === selected ? 8 : 5}
+                      stroke={n.color}
+                      strokeWidth="2"
+                      fill={candidate ? "#091227" : "white"}
+                      style={{ color: n.color }}
+                    />
+                  </g>
+                </g>
+              ))}
+            </>
+          )}
         </g>
       </svg>
       <footer>
@@ -492,9 +548,11 @@ export function MemoryGraph({
             {t(
               candidate
                 ? "graph.review"
-                : memories.length
-                  ? "graph.hint"
-                  : "graph.empty",
+                : network
+                  ? "graph.drag"
+                  : memories.length
+                    ? "graph.hint"
+                    : "graph.empty",
             )}
           </span>
         )}
