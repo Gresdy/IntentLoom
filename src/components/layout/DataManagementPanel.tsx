@@ -4,6 +4,7 @@ import { invoke } from "@/lib/tauri";
 import { flushWorkspace, restoreWorkspace } from "@/lib/workspaceStorage";
 import { DatabaseBrowser } from "./DatabaseBrowser";
 import { DatabaseSearch } from "./DatabaseSearch";
+import { DatabaseStorage } from "./DatabaseStorage";
 import "./dataManagement.css";
 
 const categories = {
@@ -17,7 +18,7 @@ type Summary = Record<keyof typeof categories, number> & {
 };
 
 export function DataManagementPanel({ running }: { running: boolean }) {
-  const [view, setView] = useState<"summary" | "browse" | "search">("summary");
+  const [view, setView] = useState<"summary" | "browse" | "search" | "storage">("summary");
   const [summary, setSummary] = useState<Summary>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -65,8 +66,9 @@ export function DataManagementPanel({ running }: { running: boolean }) {
       <button className="chip" aria-pressed={view === "summary"} onClick={() => setView("summary")}>概览与备份</button>
       <button className="chip" aria-pressed={view === "browse"} onClick={() => setView("browse")}>库表浏览</button>
       <button className="chip" aria-pressed={view === "search"} onClick={() => setView("search")}>全局搜索</button>
+      <button className="chip" aria-pressed={view === "storage"} onClick={() => setView("storage")}>存储与全库备份</button>
     </div>
-    {view === "search" ? <DatabaseSearch /> : view === "browse" ? <DatabaseBrowser /> : <>
+    {view === "storage" ? <DatabaseStorage /> : view === "search" ? <DatabaseSearch /> : view === "browse" ? <DatabaseBrowser /> : <>
     {busy && <p role="status">正在处理工作区数据…</p>}
     {error && <p role="alert">操作失败，{error}</p>}
     {summary && <>

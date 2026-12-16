@@ -469,6 +469,8 @@ pub fn run() {
             commands::browser::database_rows,
             commands::browser::database_search,
             commands::browser::database_record,
+            commands::browser::database_inspect,
+            commands::browser::database_backup,
             commands::workspace::workspace_summary,
             commands::workspace::export_workspace,
             commands::workspace::restore_workspace,

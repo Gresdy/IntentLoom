@@ -385,3 +385,109 @@ fn global_search_covers_schema_values_and_pages() {
     assert_eq!(record(&db, "notes", "1").unwrap()[2]["value"], "••••••");
     assert!(record(&db, "notes; DROP TABLE tasks", "1").is_err());
 }
+
+fn inspect(db: &Connection) -> Result<Value> {
+    let mut tables = Vec::new();
+    let mut size=db.prepare("SELECT coalesce(sum(pgsize),0) FROM dbstat WHERE name IN (SELECT name FROM sqlite_schema WHERE tbl_name=?1)")?;
+    let mut refs =
+        db.prepare("SELECT \"from\",\"table\",\"to\" FROM pragma_foreign_key_list(?1)")?;
+    for t in catalog(db)? {
+        let bytes: i64 = size.query_row([&t.name], |r| r.get(0))?;
+        let links = refs
+            .query_map([&t.name], |r| {
+                Ok(format!(
+                    "{} → {}.{}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?
+                        .unwrap_or_else(|| "主键".into())
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        tables.push(json!({"name":t.name,"bytes":bytes,"links":links}));
+    }
+    tables.sort_by_key(|v| std::cmp::Reverse(v["bytes"].as_i64()));
+    Ok(json!(tables))
+}
+
+#[tauri::command]
+pub async fn database_inspect() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        open()
+            .and_then(|db| inspect(&db))
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn backup(db: &Connection, path: &std::path::Path) -> Result<()> {
+    ensure_new_backup_path(path)?;
+    let temp = tempfile::NamedTempFile::new_in(path.parent().context("无效目录")?)?;
+    {
+        let mut out = Connection::open(temp.path())?;
+        rusqlite::backup::Backup::new(db, &mut out)?.run_to_completion(
+            256,
+            std::time::Duration::from_millis(10),
+            None,
+        )?;
+        out.execute_batch("PRAGMA journal_mode=DELETE;")?;
+        if out.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))? != "ok" {
+            bail!("快照校验失败")
+        }
+    }
+    temp.as_file().sync_all()?;
+    temp.persist_noclobber(path)?;
+    Ok(())
+}
+fn ensure_new_backup_path(path: &std::path::Path) -> Result<()> {
+    if path.extension().and_then(|v| v.to_str()) != Some("sqlite3") || path.try_exists()? {
+        bail!("请使用未占用的 .sqlite3 文件名")
+    }
+    Ok(())
+}
+#[tauri::command]
+pub async fn database_backup(app: tauri::AppHandle) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(file) = app
+            .dialog()
+            .file()
+            .set_title("保存全库快照")
+            .set_file_name(format!(
+                "IntentLoom-{}.sqlite3",
+                chrono::Local::now().format("%Y%m%d-%H%M%S")
+            ))
+            .add_filter("SQLite", &["sqlite3"])
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = file.into_path().map_err(|e| e.to_string())?;
+        open()
+            .and_then(|db| backup(&db, &path))
+            .map_err(|e| e.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[test]
+fn snapshot_contains_tables_and_relationships() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE parent(id INTEGER PRIMARY KEY); CREATE TABLE child(p INTEGER REFERENCES parent(id)); INSERT INTO parent VALUES(4); INSERT INTO child VALUES(4)")?;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("copy.sqlite3");
+    backup(&db, &path)?;
+    assert!(backup(&db, &path).is_err());
+    let copy = Connection::open(path)?;
+    let data = inspect(&copy)?;
+    assert!(data[0]["bytes"].as_i64().unwrap() > 0);
+    assert!(data.to_string().contains("parent.id"));
+    assert_eq!(
+        copy.query_row("SELECT p FROM child", [], |r| r.get::<_, i64>(0))?,
+        4
+    );
+    Ok(())
+}
