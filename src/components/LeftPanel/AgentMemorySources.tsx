@@ -6,7 +6,7 @@ import { sessionsApi, sessionSourceKey } from "@cc-switch/lib/api/sessions";
 import { MemoryAgentSelect } from "./MemoryAgentSelect";
 import type { SessionMessage } from "@cc-switch/types";
 
-export const MEMORY_CATEGORY_IDS = ["preference", "personality", "work", "correction", "other"] as const;
+export const MEMORY_CATEGORY_IDS = ["preference", "personality", "work", "correction", "other", "task", "decision", "procedure", "knowledge"] as const;
 export type MemoryCategory = typeof MEMORY_CATEGORY_IDS[number];
 export type MemorySource = { agent: string; title: string; path: string; message?: number };
 export type MemoryDraft = { title: string; body: string; category: MemoryCategory; source: MemorySource };
@@ -26,6 +26,10 @@ const PAGE_SIZE = 50;
 
 export function suggestedCategory(text: string): MemoryCategory | undefined {
   if (/以后(?:请|别|不要)|下次(?:请|别|不要)|你(?:刚才|之前).{0,14}(?:错|误)|请(?:始终|记住|不要)|\b(?:always|never|next time)\b/i.test(text)) return "correction";
+  if (/我们决定|最终确定|已决定|确认采用|we decided/i.test(text)) return "decision";
+  if (/操作流程|标准流程|执行步骤|每次都要|工作流是|\bSOP\b/i.test(text)) return "procedure";
+  if (/待办|提醒我|本周要|今天要|明天要|下周要|临时任务|remind me|\btodo\b/i.test(text)) return "task";
+  if (/知识点|术语定义|业务定义|经验总结|复盘结论/i.test(text)) return "knowledge";
   if (/我(?:更)?(?:喜欢|偏好|习惯|希望)|请用(?:中文|英文)|\bI (?:prefer|like|want responses)\b/i.test(text)) return "preference";
   if (/我的(?:性格|沟通风格)|我(?:是个|是一个|比较)|\bI (?:tend to|am a)\b/i.test(text)) return "personality";
   if (/我的(?:工作|项目|职责|团队)|我(?:负责|在做|正在开发)|\bI (?:work on|am working on|manage|maintain)\b/i.test(text)) return "work";
@@ -160,7 +164,7 @@ export function AgentMemorySources({ onCapture, initialSession }: { initialSessi
     if (!selected || !text.trim()) return;
     const title = text.trim().split(/\r?\n/, 1)[0].slice(0, 80);
     onCapture({
-      title, body: text, category,
+      title, body: text, category: category==="other" ? suggestedCategory(text)??category : category,
       source: { agent: selected.agent, title: selected.title, path: selected.path, message: index === undefined ? undefined : index + 1 },
     });
   }

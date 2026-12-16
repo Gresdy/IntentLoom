@@ -25,7 +25,7 @@ type Node = SimulationNodeDatum & {
   title?: string;
 };
 type Edge = { source: Node; target: Node; kind: "group" | "source" | "tag" };
-const colors = ["#51e7ff", "#b79aff", "#ff9ac6", "#52efbf", "#ffbc72"];
+const colors = ["#51e7ff", "#b79aff", "#ff9ac6", "#52efbf", "#ffbc72","#f8d66f","#71b9ff","#fb9278","#8ee88a"];
 export function networkData(memories: Memory[]) {
   const nodes: Node[] = [],
     links: Edge[] = [];
@@ -42,7 +42,7 @@ export function networkData(memories: Memory[]) {
   }
   const center = add("core", 380, 232, "#92caff");
   const hubs = MEMORY_CATEGORY_IDS.map((category, i) => {
-    const a = (i * Math.PI * 2) / 5 - 2.17;
+    const a = (i * Math.PI * 2) / MEMORY_CATEGORY_IDS.length - 2.17;
     const hub = add(
       category,
       380 + 210 * Math.cos(a),

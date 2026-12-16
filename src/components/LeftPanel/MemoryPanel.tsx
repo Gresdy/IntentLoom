@@ -16,6 +16,16 @@ import "./memoryPanel.css";
 import { useConversationStore } from "@/stores/conversationStore";
 import { candidateMemories, MemoryGraph, memoryColor } from "./MemoryGraph";
 
+import {
+  DAY,
+  layers,
+  inLayer,
+  layerOf,
+  suggestedDays,
+  useMemoryTime,
+  type Layer,
+} from "@/lib/memoryLayers";
+
 export type MemoryView = "brain" | "sources";
 
 export function MemoryPanel({
@@ -48,16 +58,25 @@ export function MemoryPanel({
     () => (candidate ? candidateMemories(chats, memories) : []),
     [candidate, chats, memories],
   );
+  const now = useMemoryTime(memories);
+  const [layer, setLayer] = useState<Layer>("active");
+  const [days, setDays] = useState<number | null>(null);
+  const [initialDays, setInitialDays] = useState<number | null>(null);
+  const collection = useMemo(
+    () =>
+      candidate ? suggestions : memories.filter((m) => inLayer(m, layer, now)),
+    [candidate, suggestions, memories, layer, now],
+  );
   const visible = useMemo(
     () =>
-      (candidate ? suggestions : memories).filter(
+      collection.filter(
         (memory) =>
           (!category || (memory.category ?? "other") === category) &&
           [memory.title, memory.body, memory.source?.title].some((value) =>
             value?.toLowerCase().includes(search),
           ),
       ),
-    [candidate, suggestions, memories, category, search],
+    [collection, category, search],
   );
 
   function select(memory: Memory | null) {
@@ -65,7 +84,8 @@ export function MemoryPanel({
     const saved = memories.find((m) => m.id === draft?.id);
     if (
       draft &&
-      (draft.title !== (saved?.title ?? "") ||
+      (days !== initialDays ||
+        draft.title !== (saved?.title ?? "") ||
         draft.body !== (saved?.body ?? "") ||
         (saved &&
           (draft.category ?? "other") !== (saved.category ?? "other"))) &&
@@ -73,6 +93,14 @@ export function MemoryPanel({
     )
       return;
     setHighlight(undefined);
+    const period =
+      memory && !memories.some((m) => m.id === memory.id)
+        ? !memory.source && layer === "short"
+          ? 7
+          : suggestedDays(memory)
+        : null;
+    setInitialDays(period);
+    setDays(period);
     setDraft(memory);
     setFeedback("");
     setConfirmDelete(false);
@@ -168,6 +196,25 @@ export function MemoryPanel({
                 {t("graph.candidates")}
               </button>
             </div>
+            {!candidate && (
+              <div className="layer-tabs">
+                {layers.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={layer === key}
+                    onClick={() => {
+                      setLayer(key);
+                      setCategory("");
+                      setQuery("");
+                    }}
+                  >
+                    {t("layers." + key)}
+                    <b>{memories.filter((m) => inLayer(m, key, now)).length}</b>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="memory-toolbar">
               <label className="memory-search">
                 <Search size={15} aria-hidden="true" />
@@ -220,6 +267,9 @@ export function MemoryPanel({
                     <span className="memory-row-text">
                       <strong>{memory.title}</strong>
                       <small>
+                        {!candidate && (
+                          <>{t("layers." + layerOf(memory, now))} · </>
+                        )}
                         {t(`memory.category.${memory.category ?? "other"}`)} ·{" "}
                         {memory.body}
                       </small>
@@ -231,7 +281,7 @@ export function MemoryPanel({
             {!draft && feedback && <p role="status">{feedback}</p>}
             {!visible.length && (
               <p>
-                {search || candidate || category
+                {search || candidate || category || memories.length > 0
                   ? t("memory.noMatches")
                   : t("memory.empty")}
               </p>
@@ -244,10 +294,25 @@ export function MemoryPanel({
                 event.preventDefault();
                 const memory = {
                   ...draft,
+                  expiresAt:
+                    days === null
+                      ? draft.expiresAt
+                      : days === 0
+                        ? undefined
+                        : days < 0
+                          ? Date.now()
+                          : Date.now() + days * DAY,
                   title: draft.title.trim(),
                   body: draft.body.trim(),
                 };
                 if (!memory.title || !memory.body) return;
+                setDays(null);
+                setInitialDays(null);
+                setLayer(
+                  layerOf(memory, Date.now()) === "archive"
+                    ? "archive"
+                    : "active",
+                );
                 setDraft(memory);
                 setConfirmDelete(false);
                 void persist(
@@ -279,12 +344,24 @@ export function MemoryPanel({
                 {t("memory.categoryLabel")}
                 <select
                   value={draft.category ?? "other"}
-                  onChange={(event) =>
-                    setDraft({
+                  onChange={(event) => {
+                    const changed = {
                       ...draft,
                       category: event.target.value as MemoryCategory,
-                    })
-                  }
+                    };
+                    if (
+                      !memories.some((m) => m.id === draft.id) &&
+                      days === initialDays
+                    ) {
+                      const next =
+                        layer === "short" && !changed.source
+                          ? 7
+                          : suggestedDays(changed);
+                      setDays(next);
+                      setInitialDays(next);
+                    }
+                    setDraft(changed);
+                  }}
                 >
                   {MEMORY_CATEGORY_IDS.map((id) => (
                     <option key={id} value={id}>
@@ -292,6 +369,32 @@ export function MemoryPanel({
                     </option>
                   ))}
                 </select>
+              </label>
+              <label>
+                {t("layers.period")}
+                <select
+                  value={days ?? (draft.expiresAt != null ? "keep" : 0)}
+                  onChange={(e) =>
+                    setDays(
+                      e.target.value === "keep" ? null : Number(e.target.value),
+                    )
+                  }
+                >
+                  {draft.expiresAt != null && (
+                    <option value="keep">
+                      {t("layers." + layerOf(draft, now))} ·{" "}
+                      {new Date(draft.expiresAt).toLocaleString()}
+                    </option>
+                  )}
+                  <option value="0">{t("layers.long")}</option>
+                  {[1, 7, 30, 90].map((n) => (
+                    <option key={n} value={n}>
+                      {t("layers.days", { count: n })}
+                    </option>
+                  ))}
+                  <option value="-1">{t("layers.archive")}</option>
+                </select>
+                <small>{t("layers.hint")}</small>
               </label>
               {draft.source && (
                 <p className="memory-origin" title={draft.source.path}>
@@ -349,7 +452,7 @@ export function MemoryPanel({
             view === "brain" && (
               <MemoryGraph
                 memories={visible}
-                collection={candidate ? suggestions : memories}
+                collection={collection}
                 category={category}
                 candidate={candidate}
                 highlight={highlight}

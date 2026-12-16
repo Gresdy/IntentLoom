@@ -3029,8 +3029,23 @@
       "back": "Back to map",
       "discard": "Discard unsaved changes?"
     },
+    "layers": {
+      "active": "Active",
+      "short": "Short",
+      "long": "Long",
+      "archive": "Archive",
+      "period": "Retention",
+      "days": "Short · {{count}} days",
+      "hint": "Short-term notes archive after the selected period. Choose Long to restore. Nothing is deleted.",
+      "insert": "Insert memory",
+      "review": "Review the selected text in your draft before sending."
+    },
     "memory": {
       "category": {
+        "task": "Tasks",
+        "decision": "Decisions",
+        "procedure": "Procedures",
+        "knowledge": "Knowledge",
         "preference": "Preferences",
         "personality": "Communication and personality",
         "work": "Work and projects",

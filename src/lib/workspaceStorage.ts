@@ -8,7 +8,7 @@ import type { Conversation } from "@/types/message";
 import type { ProjectConfig } from "@/stores/skillTypes";
 import type { MemoryCategory, MemorySource } from "@/components/LeftPanel/AgentMemorySources";
 
-export type Memory = { id: string; title: string; body: string; category?: MemoryCategory; source?: MemorySource };
+export type Memory = { expiresAt?: number; id: string; title: string; body: string; category?: MemoryCategory; source?: MemorySource };
 export type Workspace = {
   conversations: Conversation[];
   currentConversationId: string | null;

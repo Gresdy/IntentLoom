@@ -211,3 +211,9 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.65;
 }
+
+.layer-tabs {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin-bottom:12px;background:var(--bg-soft);padding:3px;border-radius:10px}
+.memory-panel .layer-tabs button {flex-direction:column;font-size:11px;padding:6px 0;gap:2px;cursor:pointer}
+.layer-tabs b {font-size:15px;font-variant-numeric:tabular-nums}
+.memory-panel .layer-tabs button[aria-pressed=true] {color:var(--accent);background:var(--bg-elev);box-shadow:0 1px 4px #0002}
+.memory-editor label small {font-weight:400}

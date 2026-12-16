@@ -187,6 +187,9 @@ fn sync_records(
             "project" if !item["path"].is_string() || !item["name"].is_string() => {
                 return Err("项目配置格式错误".into())
             }
+            "memory" if !item["expiresAt"].is_null() && !item["expiresAt"].is_u64() => {
+                return Err("记忆期限格式错误".into())
+            }
             "memory" if !item["title"].is_string() || !item["body"].is_string() => {
                 return Err("记忆格式错误".into())
             }
@@ -580,6 +583,22 @@ pub async fn restore_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_expiry_survives_sqlite_and_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::open_test_connection(dir.path()).unwrap();
+        let mut original = Workspace::default();
+        original.memories.push(json!({"id":"a","title":"task","body":"test","category":"task","expiresAt":1900000000000u64}));
+        original.memories.push(json!({"id":"b","title":"old","body":"legacy"}));
+        apply(&db, original.changes(0).unwrap()).unwrap();
+        drop(db);
+        let reopened = crate::db::open_test_connection(dir.path()).unwrap();
+        let backup = capture(&reopened).unwrap();
+        validate_backup(&backup).unwrap();
+        assert_eq!(backup.workspace.memories[0]["expiresAt"], 1900000000000u64);
+        assert!(backup.workspace.memories[1]["expiresAt"].is_null());
+    }
 
     #[test]
     fn invalid_backup_is_rejected_before_replacing_chat_history() {

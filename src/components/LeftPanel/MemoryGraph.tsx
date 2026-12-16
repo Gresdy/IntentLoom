@@ -58,6 +58,10 @@ const clusters = [
   [511, 261, 662, 265, "#ff9ac6"],
   [283, 294, 99, 318, "#52efbf"],
   [422, 358, 621, 408, "#ffbc72"],
+  [238,221,92,207,"#f8d66f"],
+  [492,338,669,344,"#71b9ff"],
+  [533,204,663,182,"#fb9278"],
+  [335,355,125,405,"#8ee88a"],
 ] as const;
 export const memoryColor = (id: MemoryCategory = "other") =>
   clusters[MEMORY_CATEGORY_IDS.indexOf(id)]?.[4] ?? "#92a6c9";
@@ -197,7 +201,7 @@ export function MemoryGraph({
   const counts = MEMORY_CATEGORY_IDS.map(
     (id) => collection.filter((m) => (m.category ?? "other") === id).length,
   );
-  const index = [0, 0, 0, 0, 0];
+  const index = clusters.map(()=>0);
   const nodes = shown.map((memory) => {
     const group = Math.max(
       0,

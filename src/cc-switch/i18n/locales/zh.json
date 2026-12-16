@@ -3029,8 +3029,23 @@
       "back": "返回图谱",
       "discard": "放弃未保存的修改？"
     },
+    "layers": {
+      "active": "有效",
+      "short": "短期",
+      "long": "长期",
+      "archive": "归档",
+      "period": "记忆期限",
+      "days": "短期 · {{count}} 天",
+      "hint": "短期从保存时起算，到期自动归档。选择长期可保留或恢复，原文不会被删除。",
+      "insert": "引用记忆",
+      "review": "仅将选中的内容填入草稿，检查后再发送。"
+    },
     "memory": {
       "category": {
+        "task": "任务与待办",
+        "decision": "决策与结论",
+        "procedure": "流程与方法",
+        "knowledge": "知识与经验",
         "preference": "偏好",
         "personality": "表达与性格",
         "work": "工作与项目",

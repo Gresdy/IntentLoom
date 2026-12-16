@@ -3030,8 +3030,23 @@
       "back": "返回圖譜",
       "discard": "放棄未儲存的修改？"
     },
+    "layers": {
+      "active": "有效",
+      "short": "短期",
+      "long": "長期",
+      "archive": "封存",
+      "period": "記憶期限",
+      "days": "短期 · {{count}} 天",
+      "hint": "短期從儲存時計算，到期自動封存。選擇長期即可恢復。",
+      "insert": "引用記憶",
+      "review": "選取後加入草稿，確認後再傳送。"
+    },
     "memory": {
       "category": {
+        "task": "任務與待辦",
+        "decision": "決策與結論",
+        "procedure": "流程與方法",
+        "knowledge": "知識與經驗",
         "preference": "偏好",
         "personality": "表達與性格",
         "work": "工作與專案",

@@ -3029,8 +3029,23 @@
       "back": "マップに戻る",
       "discard": "変更を破棄しますか？"
     },
+    "layers": {
+      "active": "有効",
+      "short": "短期",
+      "long": "長期",
+      "archive": "保管",
+      "period": "保存期間",
+      "days": "短期 · {{count}} 日",
+      "hint": "期限後は保管されます。長期を選択して復元できます。",
+      "insert": "記憶を引用",
+      "review": "送信前に下書きを確認してください。"
+    },
     "memory": {
       "category": {
+        "task": "タスク",
+        "decision": "決定事項",
+        "procedure": "手順",
+        "knowledge": "知識",
         "preference": "好み",
         "personality": "話し方と性格",
         "work": "仕事とプロジェクト",
