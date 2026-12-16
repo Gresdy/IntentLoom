@@ -23,14 +23,12 @@ function Startup() {
     if (!isTauri()) return;
     const current = getCurrentWindow();
     const listener = current.onCloseRequested(async (event) => {
-      const state = useWorkspaceStorage.getState();
-      if (!state.error && !state.saving) return;
-      event.preventDefault();
+      // Tauri waits for this handler and destroys the window unless vetoed.
       try {
         await flushWorkspace();
-        await current.close();
-      } catch {
-        // The window stays open so the user can retry the failed write.
+      } catch (reason) {
+        event.preventDefault();
+        useWorkspaceStorage.setState({ error: String(reason) });
       }
     });
     return () => { void listener.then((unlisten) => unlisten()); };

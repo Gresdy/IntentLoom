@@ -8,6 +8,7 @@
   "permissions": [
     "core:default",
     "core:window:allow-close",
+    "core:window:allow-destroy",
     "deep-link:default",
     "dialog:allow-ask",
     "dialog:allow-confirm",
