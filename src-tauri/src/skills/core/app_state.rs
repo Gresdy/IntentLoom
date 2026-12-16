@@ -67,9 +67,9 @@ fn initialize_store_inner(
     central_repo::ensure_central_repo().context("Failed to create central repo")?;
     timings.ensure_central_repo_ms = step.elapsed().as_millis();
 
-    let db_path = central_repo::db_path();
+    let db_path = crate::unified::path()?;
     let step = Instant::now();
-    let store = Arc::new(SkillStore::new(&db_path).context("Failed to initialize database")?);
+    let store = Arc::new(SkillStore::open(&db_path, &central_repo::base_dir()).context("Failed to initialize database")?);
     timings.open_store_ms = step.elapsed().as_millis();
 
     let step = Instant::now();

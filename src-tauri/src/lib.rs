@@ -7,6 +7,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 mod commands;
 mod db;
+mod unified;
 mod types;
 mod utils;
 
@@ -72,6 +73,7 @@ pub fn run() {
                     .title("IntentLoom")
                     .kind(MessageDialogKind::Error)
                     .show(|_| {});
+                return Ok(());
             }
             // 关键: 把 cc-switch 的 SQLite + AppState 初始化并 manage() 给 Tauri runtime,
             // 否则 invoke("cc_switch_*") 全部 "state not found"
@@ -463,6 +465,10 @@ pub fn run() {
             commands::presales::save_presales_opportunity,
             commands::workspace::load_workspace,
             commands::workspace::save_workspace,
+            commands::browser::database_catalog,
+            commands::browser::database_rows,
+            commands::browser::database_search,
+            commands::browser::database_record,
             commands::workspace::workspace_summary,
             commands::workspace::export_workspace,
             commands::workspace::restore_workspace,

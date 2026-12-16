@@ -61,7 +61,7 @@ pub async fn get_prompts() -> Result<Vec<Prompt>, String> {
         let mut stmt = conn
             .prepare(
                 "SELECT id, name, content, description, enabled, created_at, updated_at \
-                 FROM prompts ORDER BY id DESC",
+                 FROM workspace_prompts ORDER BY id DESC",
             )
             .map_err(|e| e.to_string())?;
 
@@ -86,7 +86,7 @@ pub async fn create_prompt(prompt: PromptInput) -> Result<Prompt, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::get_connection()?;
         conn.execute(
-            "INSERT INTO prompts (name, content, description, enabled, created_at, updated_at) \
+            "INSERT INTO workspace_prompts (name, content, description, enabled, created_at, updated_at) \
              VALUES (?1, ?2, ?3, 0, ?4, ?4)",
             params![name, content, description, now],
         )
@@ -108,7 +108,7 @@ pub async fn update_prompt(id: i64, prompt: PromptInput) -> Result<Prompt, Strin
         let conn = db::get_connection()?;
         let updated = conn
             .execute(
-                "UPDATE prompts SET name = ?1, content = ?2, description = ?3, updated_at = ?4 \
+                "UPDATE workspace_prompts SET name = ?1, content = ?2, description = ?3, updated_at = ?4 \
                  WHERE id = ?5",
                 params![name, content, description, now, id],
             )
@@ -127,7 +127,7 @@ pub async fn delete_prompt(id: i64) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::get_connection()?;
         let n = conn
-            .execute("DELETE FROM prompts WHERE id = ?1", params![id])
+            .execute("DELETE FROM workspace_prompts WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
         Ok(n > 0)
     })
@@ -149,11 +149,11 @@ pub async fn enable_prompt(id: i64) -> Result<bool, String> {
 fn activate_prompt(conn: &mut rusqlite::Connection, id: i64, now: &str) -> rusqlite::Result<bool> {
     let transaction = conn.transaction()?;
     transaction.execute(
-        "UPDATE prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1 AND id <> ?2",
+        "UPDATE workspace_prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1 AND id <> ?2",
         params![now, id],
     )?;
     let changed = transaction.execute(
-        "UPDATE prompts SET enabled = 1, updated_at = ?1 WHERE id = ?2",
+        "UPDATE workspace_prompts SET enabled = 1, updated_at = ?1 WHERE id = ?2",
         params![now, id],
     )?;
     if changed == 0 {
@@ -171,7 +171,7 @@ pub async fn disable_all_prompts() -> Result<bool, String> {
         let conn = db::get_connection()?;
         let n = conn
             .execute(
-                "UPDATE prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1",
+                "UPDATE workspace_prompts SET enabled = 0, updated_at = ?1 WHERE enabled = 1",
                 params![now],
             )
             .map_err(|e| e.to_string())?;
@@ -184,7 +184,7 @@ pub async fn disable_all_prompts() -> Result<bool, String> {
 fn fetch_prompt_with_conn(conn: &Connection, id: i64) -> Result<Prompt, String> {
     conn.query_row(
         "SELECT id, name, content, description, enabled, created_at, updated_at \
-         FROM prompts WHERE id = ?1",
+         FROM workspace_prompts WHERE id = ?1",
         params![id],
         row_to_prompt,
     )
@@ -201,7 +201,7 @@ mod tests {
     fn fetch_after_write_reuses_existing_connection() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
-            "CREATE TABLE prompts (
+            "CREATE TABLE workspace_prompts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, content TEXT NOT NULL,
                 description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL, updated_at TEXT
@@ -209,7 +209,7 @@ mod tests {
         )
         .unwrap();
         conn.execute(
-            "INSERT INTO prompts (name, content, created_at) VALUES (?1, ?2, ?3)",
+            "INSERT INTO workspace_prompts (name, content, created_at) VALUES (?1, ?2, ?3)",
             params!["Explain", "Explain clearly", "2026-07-23T00:00:00Z"],
         )
         .unwrap();
@@ -225,15 +225,15 @@ mod tests {
 fn activating_missing_or_rejected_prompt_keeps_the_active_prompt() {
     let mut conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
-        "CREATE TABLE prompts(id INTEGER PRIMARY KEY, enabled INTEGER, updated_at TEXT);
-         INSERT INTO prompts VALUES (1, 1, 'old'), (2, 0, 'old'), (3, 0, 'old');
-         CREATE TRIGGER reject_prompt BEFORE UPDATE ON prompts WHEN NEW.id = 2
+        "CREATE TABLE workspace_prompts(id INTEGER PRIMARY KEY, enabled INTEGER, updated_at TEXT);
+         INSERT INTO workspace_prompts VALUES (1, 1, 'old'), (2, 0, 'old'), (3, 0, 'old');
+         CREATE TRIGGER reject_prompt BEFORE UPDATE ON workspace_prompts WHEN NEW.id = 2
          BEGIN SELECT RAISE(ABORT, 'test failure'); END;",
     ).unwrap();
     assert!(!activate_prompt(&mut conn, 99, "next").unwrap());
     assert!(activate_prompt(&mut conn, 2, "next").is_err());
     let active_id = |conn: &rusqlite::Connection| {
-        conn.query_row("SELECT id FROM prompts WHERE enabled = 1", [], |row| row.get::<_, i64>(0)).unwrap()
+        conn.query_row("SELECT id FROM workspace_prompts WHERE enabled = 1", [], |row| row.get::<_, i64>(0)).unwrap()
     };
     assert_eq!(active_id(&conn), 1);
     assert!(activate_prompt(&mut conn, 3, "next").unwrap());

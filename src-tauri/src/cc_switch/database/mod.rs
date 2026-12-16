@@ -42,7 +42,7 @@ pub(crate) use dao::proxy::{
 };
 pub use dao::FailoverQueueItem;
 
-use crate::cc_switch::config::get_app_config_dir;
+
 use crate::cc_switch::error::AppError;
 use rusqlite::{hooks::Action, Connection};
 use serde::Serialize;
@@ -95,9 +95,9 @@ fn register_db_change_hook(conn: &Connection) {
 impl Database {
     /// 初始化数据库连接并创建表
     ///
-    /// 数据库文件位于 IntentLoom 的 CC Switch 配置目录
+    /// 供应商和工作区使用同一个 SQLite 文件
     pub fn init() -> Result<Self, AppError> {
-        Self::init_at(&get_app_config_dir().join("cc-switch.db"))
+        Self::init_at(&crate::unified::path().map_err(|e| AppError::Database(e.to_string()))?)
     }
 
     fn init_at(db_path: &std::path::Path) -> Result<Self, AppError> {

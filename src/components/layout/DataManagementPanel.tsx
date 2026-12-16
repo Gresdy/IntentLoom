@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Database, Download, RefreshCw, Undo2, Upload } from "lucide-react";
 import { invoke } from "@/lib/tauri";
 import { flushWorkspace, restoreWorkspace } from "@/lib/workspaceStorage";
+import { DatabaseBrowser } from "./DatabaseBrowser";
+import { DatabaseSearch } from "./DatabaseSearch";
 import "./dataManagement.css";
 
 const categories = {
@@ -15,6 +17,7 @@ type Summary = Record<keyof typeof categories, number> & {
 };
 
 export function DataManagementPanel({ running }: { running: boolean }) {
+  const [view, setView] = useState<"summary" | "browse" | "search">("summary");
   const [summary, setSummary] = useState<Summary>();
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
@@ -54,10 +57,16 @@ export function DataManagementPanel({ running }: { running: boolean }) {
   return <section className="data-management" aria-label="数据管理">
     <header>
       <h2><Database size={17} />本地数据库</h2>
-      <button className="chip" disabled={busy} onClick={() => setRevision((value) => value + 1)}>
+      {view === "summary" && <button className="chip" disabled={busy} onClick={() => setRevision((value) => value + 1)}>
         <RefreshCw size={13} />重新检查
-      </button>
+      </button>}
     </header>
+    <div className="db-tools">
+      <button className="chip" aria-pressed={view === "summary"} onClick={() => setView("summary")}>概览与备份</button>
+      <button className="chip" aria-pressed={view === "browse"} onClick={() => setView("browse")}>库表浏览</button>
+      <button className="chip" aria-pressed={view === "search"} onClick={() => setView("search")}>全局搜索</button>
+    </div>
+    {view === "search" ? <DatabaseSearch /> : view === "browse" ? <DatabaseBrowser /> : <>
     {busy && <p role="status">正在处理工作区数据…</p>}
     {error && <p role="alert">操作失败，{error}</p>}
     {summary && <>
@@ -84,5 +93,6 @@ export function DataManagementPanel({ running }: { running: boolean }) {
     </div>
     {running && <p>当前会话结束后可以恢复备份。</p>}
     {feedback && <p role="status">{feedback}</p>}
+    </>}
   </section>;
 }

@@ -131,15 +131,7 @@ impl Database {
             Self::restore_tables(local_snapshot, &temp_conn, preserve_tables)?;
         }
 
-        // 使用 Backup 将临时库原子写回主库
-        {
-            let mut main_conn = lock_conn!(self.conn);
-            let backup = Backup::new(&temp_conn, &mut main_conn)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            backup
-                .step(-1)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-        }
+        self.replace_provider_rows(&temp_conn)?;
 
         let backup_id = backup_path
             .and_then(|p| p.file_stem().map(|s| s.to_string_lossy().to_string()))
@@ -148,20 +140,26 @@ impl Database {
         Ok(backup_id)
     }
 
-    /// 创建内存快照以避免长时间持有数据库锁
+    // A file-level restore would destroy workspace and skill data. Only replace
+    // provider rows, in parent-before-child order, inside one transaction.
+    fn replace_provider_rows(&self, source: &Connection) -> Result<(), AppError> {
+        let mut conn = lock_conn!(self.conn);
+        let tx = conn.transaction().map_err(|e| AppError::Database(e.to_string()))?;
+        Self::apply_schema_migrations_on_conn(&tx)?;
+        Self::restore_tables(source, &tx, crate::unified::PROVIDER_TABLES)?;
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))
+    }
+
     pub(crate) fn snapshot_to_memory(&self) -> Result<Connection, AppError> {
         let conn = lock_conn!(self.conn);
-        let mut snapshot =
-            Connection::open_in_memory().map_err(|e| AppError::Database(e.to_string()))?;
-
-        {
-            let backup =
-                Backup::new(&conn, &mut snapshot).map_err(|e| AppError::Database(e.to_string()))?;
-            backup
-                .step(-1)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-        }
-
+        let source = conn.unchecked_transaction().map_err(|e| AppError::Database(e.to_string()))?;
+        let mut snapshot = Connection::open_in_memory().map_err(|e| AppError::Database(e.to_string()))?;
+        let tx = snapshot.transaction().map_err(|e| AppError::Database(e.to_string()))?;
+        tx.execute_batch("PRAGMA defer_foreign_keys=ON").map_err(|e| AppError::Database(e.to_string()))?;
+        crate::unified::copy_tables(&source, &tx, crate::unified::PROVIDER_TABLES)
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Self::set_user_version(&tx, Self::get_user_version(&source)?)?;
+        tx.commit().map_err(|e| AppError::Database(e.to_string()))?;
         Ok(snapshot)
     }
 
@@ -298,15 +296,10 @@ impl Database {
 
     /// 生成一致性快照备份，返回备份文件路径（不存在主库时返回 None）
     pub(crate) fn backup_database_file(&self) -> Result<Option<PathBuf>, AppError> {
-        let db_path = get_app_config_dir().join("cc-switch.db");
-        if !db_path.exists() {
+        if lock_conn!(self.conn).path().unwrap_or_default().is_empty() {
             return Ok(None);
         }
-
-        let backup_dir = db_path
-            .parent()
-            .ok_or_else(|| AppError::Config("无效的数据库路径".to_string()))?
-            .join("backups");
+        let backup_dir = get_app_config_dir().join("backups");
 
         fs::create_dir_all(&backup_dir).map_err(|e| AppError::io(&backup_dir, e))?;
 
@@ -321,7 +314,7 @@ impl Database {
         }
 
         {
-            let conn = lock_conn!(self.conn);
+            let conn = self.snapshot_to_memory()?;
             let mut dest_conn =
                 Connection::open(&backup_path).map_err(|e| AppError::Database(e.to_string()))?;
             let backup = Backup::new(&conn, &mut dest_conn)
@@ -582,18 +575,14 @@ impl Database {
         let source_conn =
             Connection::open(&backup_path).map_err(|e| AppError::Database(e.to_string()))?;
 
-        {
-            let mut main_conn = lock_conn!(self.conn);
-            let backup = Backup::new(&source_conn, &mut main_conn)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-            backup
-                .step(-1)
-                .map_err(|e| AppError::Database(e.to_string()))?;
-        }
-
-        // Step 3: Run schema migrations (backup may be from an older version)
-        self.create_tables()?;
-        self.apply_schema_migrations()?;
+        let mut staged = Connection::open_in_memory().map_err(|e| AppError::Database(e.to_string()))?;
+        Backup::new(&source_conn, &mut staged)
+            .and_then(|b| b.run_to_completion(256, std::time::Duration::from_millis(2), None))
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Self::create_tables_on_conn(&staged)?;
+        Self::apply_schema_migrations_on_conn(&staged)?;
+        Self::validate_basic_state(&staged)?;
+        self.replace_provider_rows(&staged)?;
         self.ensure_model_pricing_seeded()?;
 
         log::info!("Database restored from backup: {filename}, safety backup: {safety_id}");
@@ -695,6 +684,23 @@ mod tests {
     use crate::cc_switch::error::AppError;
     use crate::cc_switch::settings::{update_settings, AppSettings};
     use serial_test::serial;
+
+    #[test]
+    fn provider_restore_leaves_other_modules_untouched() -> Result<(), AppError> {
+        let db = Database::memory()?;
+        let snapshot = db.snapshot_to_memory()?;
+        {
+            let conn = db.conn.lock().unwrap();
+            conn.execute_batch("CREATE TABLE workspace_settings (value TEXT);
+              INSERT INTO workspace_settings VALUES ('local');
+              INSERT INTO settings VALUES ('temporary','test');").unwrap();
+        }
+        db.replace_provider_rows(&snapshot)?;
+        let conn = db.conn.lock().unwrap();
+        assert_eq!(conn.query_row("SELECT value FROM workspace_settings", [], |r| r.get::<_, String>(0)).unwrap(), "local");
+        assert!(!conn.prepare("SELECT 1 FROM settings WHERE key='temporary'").unwrap().exists([]).unwrap());
+        Ok(())
+    }
 
     #[test]
     fn sync_import_preserves_local_only_tables() -> Result<(), AppError> {

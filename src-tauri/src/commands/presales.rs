@@ -74,7 +74,7 @@ fn load_opportunities(
     let tx = conn.transaction().map_err(|error| error.to_string())?;
     let migrated: bool = tx
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM settings WHERE key='presales_migrated')",
+            "SELECT EXISTS(SELECT 1 FROM workspace_settings WHERE key='presales_migrated')",
             [],
             |row| row.get(0),
         )
@@ -92,7 +92,7 @@ fn load_opportunities(
 
 pub(super) fn mark_migrated(conn: &Connection) -> Result<(), String> {
     conn.execute(
-        "INSERT OR REPLACE INTO settings(key,value) VALUES('presales_migrated','1')",
+        "INSERT OR REPLACE INTO workspace_settings(key,value) VALUES('presales_migrated','1')",
         [],
     )
     .map_err(|error| error.to_string())?;

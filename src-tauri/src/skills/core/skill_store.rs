@@ -104,6 +104,10 @@ pub struct ScenarioSkillToolToggleRecord {
 
 impl SkillStore {
     pub fn new(db_path: &PathBuf) -> Result<Self> {
+        Self::open(db_path, db_path.parent().unwrap_or_else(|| std::path::Path::new(".")))
+    }
+
+    pub fn open(db_path: &std::path::Path, key_dir: &std::path::Path) -> Result<Self> {
         let conn = Connection::open(db_path)?;
         // busy_timeout makes concurrent CLI + GUI writers wait briefly instead
         // of failing immediately with SQLITE_BUSY. 5s is generous for any
@@ -113,11 +117,7 @@ impl SkillStore {
 
         super::migrations::run_migrations(&conn)?;
 
-        // Derive key file path from the database directory.
-        let key_path = db_path
-            .parent()
-            .map(|p| p.join(".secret.key"))
-            .unwrap_or_else(|| PathBuf::from(".secret.key"));
+        let key_path = key_dir.join(".secret.key");
         let secret_key = crypto::load_or_create_key(&key_path)?;
 
         Ok(Self {
@@ -131,7 +131,7 @@ impl SkillStore {
     pub fn insert_skill(&self, skill: &SkillRecord) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO skills (
+            "INSERT INTO managed_skills (
                 id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                 source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                 created_at, updated_at, status, update_status, last_checked_at, last_check_error
@@ -165,7 +165,7 @@ impl SkillStore {
     pub fn upsert_skill(&self, skill: &SkillRecord) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO skills (
+            "INSERT INTO managed_skills (
                 id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                 source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                 created_at, updated_at, status, update_status, last_checked_at, last_check_error
@@ -220,7 +220,7 @@ impl SkillStore {
             "SELECT id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                     source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                     created_at, updated_at, status, update_status, last_checked_at, last_check_error
-             FROM skills ORDER BY name",
+             FROM managed_skills ORDER BY name",
         )?;
         let rows = stmt.query_map([], map_skill_row)?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -232,7 +232,7 @@ impl SkillStore {
             "SELECT id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                     source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                     created_at, updated_at, status, update_status, last_checked_at, last_check_error
-             FROM skills WHERE id = ?1",
+             FROM managed_skills WHERE id = ?1",
         )?;
         let mut rows = stmt.query_map(params![id], map_skill_row)?;
         Ok(rows.next().and_then(|r| r.ok()))
@@ -244,7 +244,7 @@ impl SkillStore {
             "SELECT id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                     source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                     created_at, updated_at, status, update_status, last_checked_at, last_check_error
-             FROM skills WHERE central_path = ?1",
+             FROM managed_skills WHERE central_path = ?1",
         )?;
         let mut rows = stmt.query_map(params![central_path], map_skill_row)?;
         Ok(rows.next().and_then(|r| r.ok()))
@@ -260,7 +260,7 @@ impl SkillStore {
             "SELECT id, name, description, source_type, source_ref, source_ref_resolved, source_subpath,
                     source_branch, source_revision, remote_revision, central_path, content_hash, enabled,
                     created_at, updated_at, status, update_status, last_checked_at, last_check_error
-             FROM skills
+             FROM managed_skills
              WHERE source_type = ?1 AND source_ref = ?2",
         )?;
         let mut rows = stmt.query_map(params![source_type, source_ref], map_skill_row)?;
@@ -278,7 +278,7 @@ impl SkillStore {
         let conn = self.conn.lock().unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE skills
+            "UPDATE managed_skills
              SET source_ref_resolved = ?1, source_subpath = ?2, source_branch = ?3, source_revision = ?4, updated_at = ?5
              WHERE id = ?6",
             params![
@@ -303,7 +303,7 @@ impl SkillStore {
         let conn = self.conn.lock().unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE skills
+            "UPDATE managed_skills
              SET remote_revision = ?1, update_status = ?2, last_checked_at = ?3, last_check_error = ?4
              WHERE id = ?5",
             params![remote_revision, update_status, now, last_check_error, id],
@@ -314,7 +314,7 @@ impl SkillStore {
     pub fn update_skill_update_status(&self, id: &str, update_status: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE skills SET update_status = ?1 WHERE id = ?2",
+            "UPDATE managed_skills SET update_status = ?1 WHERE id = ?2",
             params![update_status, id],
         )?;
         Ok(())
@@ -324,7 +324,7 @@ impl SkillStore {
         let conn = self.conn.lock().unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
+            "UPDATE managed_skills SET enabled = ?1, updated_at = ?2 WHERE id = ?3",
             params![enabled, now, id],
         )?;
         Ok(())
@@ -344,7 +344,7 @@ impl SkillStore {
         let conn = self.conn.lock().unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE skills
+            "UPDATE managed_skills
              SET name = ?1, description = ?2, source_revision = ?3, remote_revision = ?4, content_hash = ?5,
                  updated_at = ?6, update_status = ?7, last_checked_at = ?6, last_check_error = NULL
              WHERE id = ?8",
@@ -365,7 +365,7 @@ impl SkillStore {
     pub fn update_skill_source_ref(&self, id: &str, source_ref: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "UPDATE skills SET source_ref = ?1 WHERE id = ?2",
+            "UPDATE managed_skills SET source_ref = ?1 WHERE id = ?2",
             params![source_ref, id],
         )?;
         Ok(())
@@ -390,7 +390,7 @@ impl SkillStore {
         let conn = self.conn.lock().unwrap();
         let now = chrono::Utc::now().timestamp_millis();
         conn.execute(
-            "UPDATE skills
+            "UPDATE managed_skills
              SET name = ?1, description = ?2, source_type = ?3, source_ref = ?4, source_ref_resolved = ?5,
                  source_subpath = ?6, source_branch = ?7, source_revision = ?8, remote_revision = ?9,
                  content_hash = ?10, updated_at = ?11, status = 'ok', update_status = ?12, last_checked_at = ?11,
@@ -417,7 +417,7 @@ impl SkillStore {
 
     pub fn delete_skill(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM skills WHERE id = ?1", params![id])?;
+        conn.execute("DELETE FROM managed_skills WHERE id = ?1", params![id])?;
         Ok(())
     }
 
@@ -611,7 +611,7 @@ impl SkillStore {
         // before any write-back so we don't re-enter the mutex.
         let raw = {
             let conn = self.conn.lock().unwrap();
-            let mut stmt = conn.prepare("SELECT value FROM settings WHERE key = ?1")?;
+            let mut stmt = conn.prepare("SELECT value FROM skill_settings WHERE key = ?1")?;
             let mut rows = stmt.query_map(params![key], |row| row.get::<_, String>(0))?;
             rows.next().and_then(|r| r.ok())
         };
@@ -630,7 +630,7 @@ impl SkillStore {
                 let encrypted = crypto::encrypt(&self.secret_key, &value)?;
                 let conn = self.conn.lock().unwrap();
                 conn.execute(
-                    "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                    "INSERT OR REPLACE INTO skill_settings (key, value) VALUES (?1, ?2)",
                     params![key, encrypted],
                 )?;
                 Ok(Some(value))
@@ -648,7 +648,7 @@ impl SkillStore {
         };
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+            "INSERT OR REPLACE INTO skill_settings (key, value) VALUES (?1, ?2)",
             params![key, stored],
         )?;
         Ok(())
@@ -793,7 +793,7 @@ impl SkillStore {
         let tx = conn.unchecked_transaction()?;
         for (i, id) in ids.iter().enumerate() {
             tx.execute(
-                "UPDATE projects SET sort_order = ?1 WHERE id = ?2",
+                "UPDATE skill_projects SET sort_order = ?1 WHERE id = ?2",
                 params![i as i32, id],
             )?;
         }
@@ -850,7 +850,7 @@ impl SkillStore {
             "SELECT s.id, s.name, s.description, s.source_type, s.source_ref, s.source_ref_resolved, s.source_subpath,
                     s.source_branch, s.source_revision, s.remote_revision, s.central_path, s.content_hash, s.enabled,
                     s.created_at, s.updated_at, s.status, s.update_status, s.last_checked_at, s.last_check_error
-             FROM skills s
+             FROM managed_skills s
              INNER JOIN scenario_skills ss ON s.id = ss.skill_id
              WHERE ss.scenario_id = ?1
              ORDER BY ss.sort_order, s.name",
@@ -999,7 +999,7 @@ impl SkillStore {
         // OR IGNORE / OR REPLACE don't suppress FK violations in SQLite, so we
         // must skip memberships that reference skills or scenarios no longer in the DB.
         let valid_skill_ids: std::collections::HashSet<String> = {
-            let mut stmt = tx.prepare("SELECT id FROM skills")?;
+            let mut stmt = tx.prepare("SELECT id FROM managed_skills")?;
             let ids: rusqlite::Result<std::collections::HashSet<String>> =
                 stmt.query_map([], |row| row.get::<_, String>(0))?.collect();
             ids?
@@ -1122,7 +1122,7 @@ impl SkillStore {
     pub fn insert_project(&self, project: &ProjectRecord) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute(
-            "INSERT INTO projects (
+            "INSERT INTO skill_projects (
                 id, name, path, workspace_type, linked_agent_key, linked_agent_name, disabled_path,
                 sort_order, created_at, updated_at
              )
@@ -1148,7 +1148,7 @@ impl SkillStore {
         let mut stmt = conn.prepare(
             "SELECT id, name, path, workspace_type, linked_agent_key, linked_agent_name, disabled_path,
                     sort_order, created_at, updated_at
-             FROM projects
+             FROM skill_projects
              ORDER BY sort_order, created_at",
         )?;
         let rows = stmt.query_map([], |row| {
@@ -1173,7 +1173,7 @@ impl SkillStore {
         let mut stmt = conn.prepare(
             "SELECT id, name, path, workspace_type, linked_agent_key, linked_agent_name, disabled_path,
                     sort_order, created_at, updated_at
-             FROM projects
+             FROM skill_projects
              WHERE id = ?1",
         )?;
         let mut rows = stmt.query_map(params![id], |row| {
@@ -1195,7 +1195,7 @@ impl SkillStore {
 
     pub fn delete_project(&self, id: &str) -> Result<()> {
         let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM projects WHERE id = ?1", params![id])?;
+        conn.execute("DELETE FROM skill_projects WHERE id = ?1", params![id])?;
         Ok(())
     }
 

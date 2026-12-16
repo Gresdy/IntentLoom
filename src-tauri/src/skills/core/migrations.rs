@@ -13,7 +13,12 @@ const LATEST_VERSION: u32 = 6;
 ///   to bring them up to date.
 /// - Databases newer than this app version: returns an error.
 pub fn run_migrations(conn: &Connection) -> Result<()> {
-    let current: u32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    let unified = conn.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='intentloom_versions'")?.exists([])?;
+    let current: u32 = if unified {
+        conn.query_row("SELECT version FROM intentloom_versions WHERE module='skills'", [], |r| r.get(0))?
+    } else {
+        conn.pragma_query_value(None, "user_version", |row| row.get(0))?
+    };
 
     if current > LATEST_VERSION {
         bail!(
@@ -31,7 +36,11 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         conn.execute_batch("BEGIN EXCLUSIVE")?;
         match migrate_step(conn, version) {
             Ok(()) => {
-                conn.pragma_update(None, "user_version", version + 1)?;
+                if unified {
+                    conn.execute("UPDATE intentloom_versions SET version=?1 WHERE module='skills'", [version + 1])?;
+                } else {
+                    conn.pragma_update(None, "user_version", version + 1)?;
+                }
                 conn.execute_batch("COMMIT")?;
             }
             Err(e) => {
@@ -68,7 +77,7 @@ fn migrate_step(conn: &Connection, from_version: u32) -> Result<()> {
 fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "
-        CREATE TABLE IF NOT EXISTS skills (
+        CREATE TABLE IF NOT EXISTS managed_skills (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             description TEXT,
@@ -89,11 +98,11 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
             last_checked_at INTEGER,
             last_check_error TEXT
         );
-        CREATE INDEX IF NOT EXISTS idx_skills_name ON skills(name);
+        CREATE INDEX IF NOT EXISTS idx_skills_name ON managed_skills(name);
 
         CREATE TABLE IF NOT EXISTS skill_targets (
             id TEXT PRIMARY KEY,
-            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
             tool TEXT NOT NULL,
             target_path TEXT NOT NULL,
             mode TEXT NOT NULL,
@@ -111,10 +120,10 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
             name_guess TEXT,
             fingerprint TEXT,
             found_at INTEGER NOT NULL,
-            imported_skill_id TEXT REFERENCES skills(id) ON DELETE SET NULL
+            imported_skill_id TEXT REFERENCES managed_skills(id) ON DELETE SET NULL
         );
 
-        CREATE TABLE IF NOT EXISTS settings (
+        CREATE TABLE IF NOT EXISTS skill_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
@@ -137,14 +146,14 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
 
         CREATE TABLE IF NOT EXISTS scenario_skills (
             scenario_id TEXT NOT NULL REFERENCES scenarios(id) ON DELETE CASCADE,
-            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
             added_at INTEGER,
             PRIMARY KEY(scenario_id, skill_id)
         );
 
         CREATE TABLE IF NOT EXISTS scenario_skill_tools (
             scenario_id TEXT NOT NULL REFERENCES scenarios(id) ON DELETE CASCADE,
-            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
             tool TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1,
             updated_at INTEGER NOT NULL,
@@ -156,7 +165,7 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
             scenario_id TEXT REFERENCES scenarios(id) ON DELETE SET NULL
         );
 
-        CREATE TABLE IF NOT EXISTS projects (
+        CREATE TABLE IF NOT EXISTS skill_projects (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             path TEXT NOT NULL UNIQUE,
@@ -170,7 +179,7 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
         );
 
         CREATE TABLE IF NOT EXISTS skill_tags (
-            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
             tag TEXT NOT NULL,
             PRIMARY KEY(skill_id, tag)
         );
@@ -181,13 +190,13 @@ fn migrate_v0_to_v1(conn: &Connection) -> Result<()> {
     // For pre-migration databases: add columns that didn't exist in the original schema.
     // For new databases these are already in the CREATE TABLE, so the calls are no-ops.
     add_column_if_missing(conn, "scenarios", "icon", "TEXT")?;
-    add_column_if_missing(conn, "skills", "source_ref_resolved", "TEXT")?;
-    add_column_if_missing(conn, "skills", "source_subpath", "TEXT")?;
-    add_column_if_missing(conn, "skills", "source_branch", "TEXT")?;
-    add_column_if_missing(conn, "skills", "remote_revision", "TEXT")?;
-    add_column_if_missing(conn, "skills", "update_status", "TEXT DEFAULT 'unknown'")?;
-    add_column_if_missing(conn, "skills", "last_checked_at", "INTEGER")?;
-    add_column_if_missing(conn, "skills", "last_check_error", "TEXT")?;
+    add_column_if_missing(conn, "managed_skills", "source_ref_resolved", "TEXT")?;
+    add_column_if_missing(conn, "managed_skills", "source_subpath", "TEXT")?;
+    add_column_if_missing(conn, "managed_skills", "source_branch", "TEXT")?;
+    add_column_if_missing(conn, "managed_skills", "remote_revision", "TEXT")?;
+    add_column_if_missing(conn, "managed_skills", "update_status", "TEXT DEFAULT 'unknown'")?;
+    add_column_if_missing(conn, "managed_skills", "last_checked_at", "INTEGER")?;
+    add_column_if_missing(conn, "managed_skills", "last_check_error", "TEXT")?;
 
     Ok(())
 }
@@ -198,7 +207,7 @@ fn migrate_v1_to_v2(conn: &Connection) -> Result<()> {
         "
         CREATE TABLE IF NOT EXISTS scenario_skill_tools (
             scenario_id TEXT NOT NULL REFERENCES scenarios(id) ON DELETE CASCADE,
-            skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+            skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
             tool TEXT NOT NULL,
             enabled INTEGER NOT NULL DEFAULT 1,
             updated_at INTEGER NOT NULL,
@@ -215,11 +224,11 @@ fn migrate_v2_to_v3(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// v3 → v4: Expand projects into generic workspace records.
+/// v3 → v4: Expand skill_projects into generic workspace records.
 fn migrate_v3_to_v4(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "
-        CREATE TABLE IF NOT EXISTS projects (
+        CREATE TABLE IF NOT EXISTS skill_projects (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
             path TEXT NOT NULL UNIQUE,
@@ -235,13 +244,13 @@ fn migrate_v3_to_v4(conn: &Connection) -> Result<()> {
     )?;
     add_column_if_missing(
         conn,
-        "projects",
+        "skill_projects",
         "workspace_type",
         "TEXT NOT NULL DEFAULT 'project'",
     )?;
-    add_column_if_missing(conn, "projects", "linked_agent_key", "TEXT")?;
-    add_column_if_missing(conn, "projects", "linked_agent_name", "TEXT")?;
-    add_column_if_missing(conn, "projects", "disabled_path", "TEXT")?;
+    add_column_if_missing(conn, "skill_projects", "linked_agent_key", "TEXT")?;
+    add_column_if_missing(conn, "skill_projects", "linked_agent_name", "TEXT")?;
+    add_column_if_missing(conn, "skill_projects", "disabled_path", "TEXT")?;
     Ok(())
 }
 
@@ -338,10 +347,10 @@ mod tests {
             .filter_map(|r| r.ok())
             .collect();
 
-        assert!(tables.contains(&"skills".to_string()));
+        assert!(tables.contains(&"managed_skills".to_string()));
         assert!(tables.contains(&"skill_targets".to_string()));
         assert!(tables.contains(&"scenarios".to_string()));
-        assert!(tables.contains(&"projects".to_string()));
+        assert!(tables.contains(&"skill_projects".to_string()));
         assert!(tables.contains(&"skill_tags".to_string()));
         assert!(tables.contains(&"scenario_skill_tools".to_string()));
         assert!(tables.contains(&"audit_log".to_string()));
@@ -367,10 +376,10 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
 
-        // Simulate a pre-migration database: create skills table without newer columns
+        // Simulate a pre-migration database: create managed_skills table without newer columns
         conn.execute_batch(
             "
-            CREATE TABLE skills (
+            CREATE TABLE managed_skills (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 description TEXT,
@@ -400,13 +409,13 @@ mod tests {
         run_migrations(&conn).unwrap();
 
         // Verify new columns were added
-        assert!(has_column(&conn, "skills", "source_ref_resolved").unwrap());
-        assert!(has_column(&conn, "skills", "source_subpath").unwrap());
-        assert!(has_column(&conn, "skills", "source_branch").unwrap());
-        assert!(has_column(&conn, "skills", "remote_revision").unwrap());
-        assert!(has_column(&conn, "skills", "update_status").unwrap());
-        assert!(has_column(&conn, "skills", "last_checked_at").unwrap());
-        assert!(has_column(&conn, "skills", "last_check_error").unwrap());
+        assert!(has_column(&conn, "managed_skills", "source_ref_resolved").unwrap());
+        assert!(has_column(&conn, "managed_skills", "source_subpath").unwrap());
+        assert!(has_column(&conn, "managed_skills", "source_branch").unwrap());
+        assert!(has_column(&conn, "managed_skills", "remote_revision").unwrap());
+        assert!(has_column(&conn, "managed_skills", "update_status").unwrap());
+        assert!(has_column(&conn, "managed_skills", "last_checked_at").unwrap());
+        assert!(has_column(&conn, "managed_skills", "last_check_error").unwrap());
         assert!(has_column(&conn, "scenarios", "icon").unwrap());
 
         let version: u32 = conn
@@ -422,7 +431,7 @@ mod tests {
 
         conn.execute_batch(
             "
-            CREATE TABLE skills (
+            CREATE TABLE managed_skills (
                 id TEXT PRIMARY KEY,
                 name TEXT NOT NULL,
                 description TEXT,
@@ -454,13 +463,13 @@ mod tests {
             );
             CREATE TABLE scenario_skills (
                 scenario_id TEXT NOT NULL REFERENCES scenarios(id) ON DELETE CASCADE,
-                skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+                skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
                 added_at INTEGER,
                 PRIMARY KEY(scenario_id, skill_id)
             );
             CREATE TABLE skill_targets (
                 id TEXT PRIMARY KEY,
-                skill_id TEXT NOT NULL REFERENCES skills(id) ON DELETE CASCADE,
+                skill_id TEXT NOT NULL REFERENCES managed_skills(id) ON DELETE CASCADE,
                 tool TEXT NOT NULL,
                 target_path TEXT NOT NULL,
                 mode TEXT NOT NULL,

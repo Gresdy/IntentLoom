@@ -30,6 +30,7 @@ pub fn init() -> Result<()> {
     let dir = dirs::data_local_dir()
         .context("Could not locate the local data directory")?
         .join("intentloom");
+    crate::unified::initialize(&dir)?;
     let database = open_database(&dir)
         .with_context(|| format!("Could not initialize the database in {}", dir.display()))?;
     DATABASE
@@ -41,7 +42,7 @@ pub fn init() -> Result<()> {
 
 fn open_database(dir: &Path) -> Result<Database> {
     std::fs::create_dir_all(dir).context("Failed to create database directory")?;
-    let conn = Connection::open(dir.join("intentloom.db")).context("Failed to open database")?;
+    let conn = Connection::open(dir.join("intentloom.sqlite3")).context("Failed to open database")?;
 
     conn.execute_batch(
         "
@@ -62,14 +63,14 @@ fn open_database(dir: &Path) -> Result<Database> {
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
 
-        CREATE TABLE IF NOT EXISTS prompts (
+        CREATE TABLE IF NOT EXISTS workspace_prompts (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
             content TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
 
-        CREATE TABLE IF NOT EXISTS settings (
+        CREATE TABLE IF NOT EXISTS workspace_settings (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
@@ -207,7 +208,7 @@ fn open_database(dir: &Path) -> Result<Database> {
     // refresh. Mirrors the experts migration above.
     {
         let mut stmt = conn
-            .prepare("PRAGMA table_info(prompts)")
+            .prepare("PRAGMA table_info(workspace_prompts)")
             .context("Failed to inspect prompts schema")?;
         let cols: std::collections::HashSet<String> = stmt
             .query_map([], |r| r.get::<_, String>(1))
@@ -224,7 +225,7 @@ fn open_database(dir: &Path) -> Result<Database> {
         for (col, decl) in needed {
             if !cols.contains(*col) {
                 transaction
-                    .execute(&format!("ALTER TABLE prompts ADD COLUMN {col} {decl}"), [])
+                    .execute(&format!("ALTER TABLE workspace_prompts ADD COLUMN {col} {decl}"), [])
                     .with_context(|| format!("Failed to add prompts column {col}"))?;
             }
         }
@@ -380,7 +381,7 @@ fn database_startup_errors_preserve_the_secret_and_existing_data() {
     std::fs::write(&secret, b"broken").unwrap();
     assert!(open_database(db_dir).is_err());
     assert_eq!(std::fs::read(&secret).unwrap(), b"broken");
-    let conn = Connection::open(db_dir.join("intentloom.db")).unwrap();
+    let conn = Connection::open(db_dir.join("intentloom.sqlite3")).unwrap();
     let count: i32 = conn.query_row("SELECT COUNT(*) FROM knowledge_bases", [], |row| row.get(0)).unwrap();
     assert_eq!(count, 1);
 }
