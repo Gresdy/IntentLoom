@@ -115,6 +115,12 @@ pub fn run() {
                 .on_menu_event(|app, event| {
                     cc_switch::tray::handle_tray_menu_event(app, event.id().as_ref());
                 });
+            #[cfg(target_os = "macos")]
+            {
+                let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray-template.png"))?;
+                tray = tray.icon(icon).icon_as_template(true);
+            }
+            #[cfg(not(target_os = "macos"))]
             if let Some(icon) = app.default_window_icon().cloned() {
                 tray = tray.icon(icon);
             }
