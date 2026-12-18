@@ -340,3 +340,55 @@
 
 .composer-add-panel.recall-menu {max-height:min(32vh,310px);overflow:auto;display:flex;flex-direction:column;gap:7px}
 .composer-add-panel.recall-menu button {background:var(--bg-soft);color:var(--fg);display:grid;justify-content:start;overflow-wrap:anywhere;white-space:normal}
+
+.footer .composer {
+  padding: 8px clamp(8px, 2vw, 24px) 4px;
+  border: 0;
+}
+.footer .composer__wrap {
+  max-width: 960px;
+  margin-inline: auto;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--bg-elev);
+  box-shadow: 0 2px 8px #151c4008;
+}
+.footer .composer__wrap:focus-within {
+  border-color: color-mix(in srgb, var(--accent), var(--border) 55%);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.composer__recipient {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.composer__recipient span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.footer .composer__input {
+  padding: 8px 16px;
+  min-height: 60px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.footer .composer__actions {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 10px;
+}
+.composer .composer__send,
+.composer .composer__cancel {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.footer .composer__send {
+  background: var(--fg);
+  color: var(--bg-elev);
+}

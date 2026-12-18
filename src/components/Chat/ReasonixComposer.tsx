@@ -1,6 +1,7 @@
+import { getAgentMeta } from "./AgentBadge";
 import { MemoryPicker } from "./MemoryPicker";
 import { useWorkspaceTranslation } from "@/hooks/useWorkspaceTranslation";
-import { useImperativeHandle, useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useImperativeHandle, useLayoutEffect, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useCompositionInput } from "@/hooks/useCompositionInput";
 import {
   isCaretOnFirstLine,
@@ -177,28 +178,16 @@ export function Composer({
   );
 
   useEffect(() => {
-    setShowSlashMenu(slashMatches.length > 0);
+    setShowSlashMenu(!running && slashMatches.length > 0);
     setSlashActive(0);
-  }, [slashMatches]);
+  }, [slashMatches, running]);
 
-  // 自动调整高度
-  useEffect(() => {
-    const el = taRef.current;
-    if (el) {
-      el.style.height = "auto";
-      el.style.height = Math.min(el.scrollHeight, 160) + "px";
-    }
-  }, [text]);
-
-  // Mount: rows={3} only fires once. Kick the resize effect with
-  // the initial (empty) text so the box starts at the right height
-  // before the user types anything.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = taRef.current;
     if (!el) return;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 160) + "px";
-  }, []);
+  }, [text, centered]);
 
   /**
    * Resolve a slash command from a free-form string. Returns the matched
@@ -309,6 +298,7 @@ export function Composer({
   }, []);
 
   const handleSubmit = useCallback(() => {
+    if (running || !isAvailable) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     // Slash commands that the parent registers are intercepted BEFORE
@@ -326,7 +316,7 @@ export function Composer({
     onSend(trimmed, attachedFiles.length > 0 ? attachedFiles : undefined);
     setText("");
     setAttachedFiles([]);
-  }, [text, onSend, onCommand, resolveSlashCommand, attachedFiles, resetHistoryNav]);
+  }, [running, isAvailable, text, onSend, onCommand, resolveSlashCommand, attachedFiles, resetHistoryNav]);
 
   // Local one-shot sends expire with the composer. Never redirect a queued prompt.
   useEffect(()=>{
@@ -368,6 +358,7 @@ export function Composer({
   const { onCompositionStart, onCompositionEnd, guardKeyDown } = useCompositionInput();
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
+      if (running) return;
       if (schedule && e.key === "Enter") { e.preventDefault(); return; }
       // 斜杠菜单导航
       if (showSlashMenu) {
@@ -456,9 +447,10 @@ export function Composer({
         return;
       }
     },
-    [showSlashMenu, slashMatches, slashActive, handleSubmit, onCommand, schedule]
+    [running, showSlashMenu, slashMatches, slashActive, handleSubmit, onCommand, schedule]
   );
 
+  const agent = getAgentMeta(cli);
   return (
     <div
       className={`composer${isDragging ? " composer--dragging" : ""}`}
@@ -470,7 +462,7 @@ export function Composer({
     >
       <div className="composer__wrap">
         {/* 斜杠命令菜单 */}
-        {showSlashMenu && (
+        {!running && showSlashMenu && (
           <SlashCommandMenu
             query={slashQuery ?? ""}
             active={slashActive}
@@ -514,10 +506,17 @@ export function Composer({
           </div>
         )}
 
+        {(!centered || running) && (
+          <div className="composer__recipient" role="status">
+            <span style={{ backgroundColor: agent.color }} />
+            {agent.label}{running ? " 正在回复 · 草稿不会自动发送" : ""}
+          </div>
+        )}
       {/* 输入框 */}
         <textarea
           ref={taRef}
           className="composer__input"
+          aria-label={`发给 ${agent.label} 的消息`}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={guardKeyDown(handleKeyDown)}
@@ -526,11 +525,11 @@ export function Composer({
           onPaste={handlePaste}
           placeholder={
             isAvailable
-              ? (centered ? "发送消息、引用文件、打开文件夹、定时发送，或输入 / 唤起命令…" : "输入消息... (/ 查看命令)")
+              ? (running ? "可以先写下一条，回复结束后手动发送…" : `给 ${agent.label} 发消息，@ 引用文件，/ 查看命令`)
               : `${cli} 暂未安装或不可用 — 请在 “AI 助手” 面板安装或切换引擎`
           }
           rows={1}
-          disabled={running || !isAvailable}
+          disabled={!isAvailable}
         />
 
         {/* OpenClaw headless-mode session picker — only when
@@ -672,9 +671,10 @@ export function Composer({
                 className="composer__send"
                 onClick={handleSubmit}
                 disabled={!text.trim() || !isAvailable || !!schedule}
+                aria-label={`发送给 ${agent.label}`}
                 title={
                   isAvailable
-                    ? "发送 (Enter)"
+                    ? "Enter 发送 · Shift + Enter 换行"
                     : `${cli} 不可用 — 请先在 “AI 助手” 面板安装`
                 }
               >

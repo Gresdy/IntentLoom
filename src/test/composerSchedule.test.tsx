@@ -46,3 +46,23 @@ it.each(["send", "cancel", "switch", "edit"])(
     expect(onSend).toHaveBeenCalledTimes(action === "send" ? 1 : 0);
   },
 );
+
+it.each(["claude", "codex", "gemini", "hermes", "opencode", "openclaw"] as const)(
+  "%s keeps the next draft until explicit submission",
+  (cli) => {
+    const onSend = vi.fn();
+    const props = {
+      cli, isAvailable: true, modeId: null, reasoningId: null, modelId: null,
+      models: [], onModeChange: vi.fn(), onModelChange: vi.fn(),
+      onReasoningChange: vi.fn(), onSend, onCancel: vi.fn(),
+    };
+    const { rerender } = render(<Composer {...props} running />);
+    const input = screen.getByRole("textbox", { name: /发给.*的消息/ });
+    fireEvent.change(input, { target: { value: "下一条" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    rerender(<Composer {...props} running={false} />);
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSend).toHaveBeenCalledWith("下一条", undefined);
+  },
+);
