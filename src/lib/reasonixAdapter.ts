@@ -1,3 +1,4 @@
+import { modelSupportsReasoning } from "@/config/cliPresets";
 import { useCallback, useMemo, useEffect, useRef, useState } from "react";
 import type { AppId } from "../shared/types";
 import { listen } from "@tauri-apps/api/event";
@@ -969,10 +970,9 @@ export function useReasonixController() {
           turnId: turn.id,
           projectPath: cwd ?? null,
           mode: resolveModeId(cli as AppId, composerState.modeByCli),
-          reasoning: resolveReasoningId(
-            cli as AppId,
-            composerState.reasoningByCli,
-          ),
+          reasoning: modelSupportsReasoning(cli as AppId, modelId)
+            ? resolveReasoningId(cli as AppId, composerState.reasoningByCli)
+            : null,
           model: modelId && modelId.length > 0 ? modelId : null,
           env: Object.keys(env).length > 0 ? env : null,
           openclawSession: cli === "openclaw" ? resolveOpenclawSession() : null,

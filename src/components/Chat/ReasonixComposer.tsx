@@ -11,7 +11,7 @@ import type { KeyboardEvent } from "react";
 import { Brain, ArrowUp, Square, Paperclip, X, FolderOpen, Plus, Clock3 } from "lucide-react";
 import type { AppId } from "../../shared/types";
 import type { CliOption } from "../../lib/cliCapabilities";
-import type { ModelOption } from "../../config/cliPresets";
+import { defaultModelForCli, modelSupportsReasoning, type ModelOption } from "../../config/cliPresets";
 import { Menu } from "../ui/Menu";
 import { useOpenclawSessionStore } from "@/stores/useOpenclawSessionStore";
 import { isOpenclawSessionSet } from "@/stores/useOpenclawSessionStore";
@@ -451,6 +451,7 @@ export function Composer({
   );
 
   const agent = getAgentMeta(cli);
+  const activeModel = modelId || defaultModelForCli(cli);
   return (
     <div
       className={`composer${isDragging ? " composer--dragging" : ""}`}
@@ -580,47 +581,6 @@ export function Composer({
               }}>确认定时发送</button>
             </div>}
           </div>
-          {/* 模式(左侧) */}
-          <div className="composer__prefs composer__prefs--left">
-            {modeSpec && (
-              <Menu
-                caption="模式"
-                value={modeId}
-                options={modeSpec.options}
-                onChange={onModeChange}
-                downward={false}
-              />
-            )}
-            {/*
-              模型(左侧,在模式之后)。`models.length === 0` 时不渲染
-              下拉 — 这是 hermes / openclaw 等 "CLI 自己选模型"
-              的标识。`modelId` 为 null 时回退到 CLI 默认(由
-              `effectiveModelForCli` 在 send 时解析),所以下拉显示
-              永远从 `modelId` 读出,不会因为初始 null 闪烁。
-            */}
-            {models.length > 0 && (
-              <Menu
-                caption="模型"
-                value={modelId}
-                options={models}
-                onChange={onModelChange}
-                downward={false}
-              />
-            )}
-            {/*
-              Working-directory chip — sits next to the model
-              selector so the user can see (and change) the cwd
-              at the same place they pick the engine / model.
-              Clicking the chip opens the OS folder picker (the
-              same action as the old topbar `选择工作目录`
-              button). The visible label is the path's basename
-              so a long `~/PycharmProjects/...` does not break
-              the composer row; the full path stays in the
-              `title` tooltip for hover / screen-reader use.
-              When no cwd is set we fall back to the
-              `未选择工作目录` placeholder that used to live in
-              the topbar.
-            */}
             {!centered && onPickWorkspace && (
               <button
                 type="button"
@@ -642,11 +602,31 @@ export function Composer({
                 </span>
               </button>
             )}
+
+          <div className="composer__prefs composer__prefs--left">
+            {modeSpec && (
+              <Menu
+                caption={cli === "codex" ? "沙箱" : cli === "gemini" ? "审批" : "模式"}
+                value={modeId}
+                options={modeSpec.options.map(option => option.id === "default" ? { ...option, label: "默认" } : option)}
+                onChange={onModeChange}
+                downward={false}
+              />
+            )}
+            {models.length > 0 && (
+              <Menu
+                caption="模型"
+                value={activeModel}
+                options={models}
+                onChange={onModelChange}
+                downward={false}
+              />
+            )}
           </div>
 
           {/* 推理(右侧,紧贴发送按钮) + 发送/取消 — 同一个 send-group 推到最右 */}
           <div className="composer__send-group">
-            {reasoningSpec && (
+            {reasoningSpec && modelSupportsReasoning(cli, activeModel) && (
               <Menu
                 caption="推理"
                 value={reasoningId}

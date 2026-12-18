@@ -1,3 +1,5 @@
+import { modelsForCli } from "@/config/cliPresets";
+import { getModeSpec, getReasoningSpec } from "@/lib/cliCapabilities";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Composer } from "@/components/Chat/ReasonixComposer";
@@ -66,3 +68,26 @@ it.each(["claude", "codex", "gemini", "hermes", "opencode", "openclaw"] as const
     expect(onSend).toHaveBeenCalledWith("下一条", undefined);
   },
 );
+
+it.each([
+  ["claude", null, "Sonnet 4.5", "模式", true],
+  ["claude", "claude-haiku-4", "Haiku 4", "模式", false],
+  ["codex", null, "GPT-5", "沙箱", true],
+  ["codex", "gpt-5-nano", "GPT-5 nano", "沙箱", false],
+  ["gemini", null, "Gemini 2.5 Pro", "审批", false],
+  ["hermes", null, null, null, false],
+  ["openclaw", null, null, null, false],
+  ["opencode", null, "(使用 CLI 默认)", null, false],
+] as const)("shows %s controls for %s", (cli, modelId, label, mode, reasoning) => {
+  render(<Composer {...{
+    cli, modelId, running: false, isAvailable: true, modeId: getModeSpec(cli)?.defaultId ?? null,
+    reasoningId: getReasoningSpec(cli)?.defaultId ?? null,
+    modeSpec: getModeSpec(cli), reasoningSpec: getReasoningSpec(cli),
+    models: modelsForCli(cli), onModeChange: vi.fn(), onModelChange: vi.fn(),
+    onReasoningChange: vi.fn(), onSend: vi.fn(), onCancel: vi.fn(),
+  }} />);
+  if (label) expect(screen.getByText(label)).toBeTruthy();
+  else expect(screen.queryByText("模型")).toBeNull();
+  if (mode) expect(screen.getByText(mode)).toBeTruthy();
+  expect(Boolean(screen.queryByText("推理"))).toBe(reasoning);
+});
