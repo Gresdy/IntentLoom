@@ -931,3 +931,16 @@ describe("parseStreamChunk", () => {
     });
   });
 });
+
+it("streams Claude partial blocks without exposing signatures or tool fragments", () => {
+  const parse = (delta: object) => parseStreamChunk(JSON.stringify({
+    type: "stream_event", event: { type: "content_block_delta", delta },
+  }));
+  expect(parse({ type: "thinking_delta", thinking: "分析需求" }))
+    .toEqual([{ kind: "thinking", text: "分析需求" }]);
+  expect(parse({ type: "text_delta", text: "回复" }))
+    .toEqual([{ kind: "text", text: "回复" }]);
+  for (const type of ["signature_delta", "input_json_delta"]) {
+    expect(parse({ type, partial_json: "fragment" })).toEqual([{ kind: "control", event: "stream_event" }]);
+  }
+});

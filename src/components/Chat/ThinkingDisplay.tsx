@@ -35,7 +35,10 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
   const { content, status, startTime, duration } = props;
   
   const isDone = status === "done";
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(!isDone);
+  const hasContent = Boolean(content.trim());
+  const expanded = hasContent && open;
+  useEffect(() => setOpen(status === "active"), [status]);
   const [now, setNow] = useState(() => Date.now());
   const startTimeRef = useRef(startTime);
   const bodyRef = useRef<HTMLPreElement>(null);
@@ -49,12 +52,6 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
     }
   }, [startTime]);
 
-  // Auto-collapse when status changes to done
-  useEffect(() => {
-    if (isDone) {
-      setExpanded(false);
-    }
-  }, [isDone]);
 
   // Elapsed timer for active thinking
   useEffect(() => {
@@ -88,24 +85,25 @@ export function ThinkingDisplay(props: ThinkingDisplayProps) {
       <button
         type="button"
         className="thinking__header"
-        onClick={() => setExpanded(v => !v)}
+        disabled={!hasContent}
+        onClick={() => setOpen(v => !v)}
         aria-expanded={expanded}
       >
-        <span className={`thinking__chevron ${expanded ? "thinking__chevron--open" : ""}`}>
+        {hasContent && <span className={`thinking__chevron ${expanded ? "thinking__chevron--open" : ""}`}>
           <ChevronRight size={13} />
-        </span>
+        </span>}
         {!isDone && (
           <Loader2 size={13} className="spin" />
         )}
         <span className="thinking__subject">
-          {isDone ? "思考完成" : "思考中"}
+          {isDone ? "思考完成" : "正在思考"}
         </span>
         {(!isDone || duration != null) && (
           <span className="thinking__duration">{formatDurationMs(elapsedMs)}</span>
         )}
       </button>
       {expanded && (
-        <pre ref={bodyRef} className="thinking__body">{content || (isDone ? "" : "…")}</pre>
+        <pre ref={bodyRef} className="thinking__body">{content}</pre>
       )}
     </div>
   );

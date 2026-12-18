@@ -116,7 +116,7 @@ describe("ThinkingDisplay (component)", () => {
     expect(node).not.toBeNull();
     expect(node?.classList.contains("thinking--active")).toBe(true);
     // 4s elapsed: the active timer renders as "4s"
-    expect(node?.textContent).toContain("思考中");
+    expect(node?.textContent).toContain("正在思考");
     expect(node?.textContent).toContain("4s");
     h.unmount();
   });
@@ -173,14 +173,35 @@ describe("ThinkingDisplay (component)", () => {
     h.unmount();
   });
 
-  it.each(["dark", "light"] as const)("keeps live details collapsed in %s mode", mode => {
+  it.each(["dark", "light"] as const)("opens live details and supports collapsing in %s mode", mode => {
     useThemeStore.setState({ mode });
     const h = mount({ content: "hidden detail", status: "active", startTime: Date.now() });
     const header = h.getContainer().querySelector("button")!;
-    expect(header.getAttribute("aria-expanded")).toBe("false");
-    expect(h.getContainer().textContent).not.toContain("hidden detail");
-    act(() => header.click());
+    expect(header.getAttribute("aria-expanded")).toBe("true");
     expect(h.getContainer().textContent).toContain("hidden detail");
+    act(() => header.click());
+    expect(h.getContainer().textContent).not.toContain("hidden detail");
     h.unmount();
   });
+});
+
+it("follows live updates, respects manual folding and collapses on completion", () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const update = (content: string, status: "active" | "done" = "active") => {
+    act(() => root.render(<ThinkingDisplay content={content} status={status} startTime={123} />));
+  };
+  update("");
+  const header = host.querySelector("button")!;
+  expect(header.disabled).toBe(true);
+  update("分析");
+  expect(host.textContent).toContain("分析");
+  act(() => header.click());
+  update("分析需求");
+  expect(host.textContent).not.toContain("分析需求");
+  act(() => header.click());
+  expect(host.textContent).toContain("分析需求");
+  update("分析需求", "done");
+  expect(header.getAttribute("aria-expanded")).toBe("false");
+  act(() => root.unmount());
 });

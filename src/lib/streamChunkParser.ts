@@ -133,6 +133,17 @@ export function parseStreamChunk(
     return [];
   }
 
+  // Partial envelopes include signatures and tool fragments. Consume those
+  // as control events so the plain-text fallback never prints raw JSON.
+  if (event.type === "stream_event") {
+    const inner = event.event;
+    if (inner?.type === "content_block_delta") {
+      const chunk = parseContentBlockDelta(inner);
+      if (chunk?.kind === "thinking" || chunk?.kind === "text") return [chunk];
+    }
+    return [{ kind: "control", event: "stream_event" }];
+  }
+
   // ---- 1. Claude Code wire format (current `claude -p` output) ----
   // Route FIRST so we do not collide with the generic
   // `{type: "tool_call", ...}` shape from §3 below — Claude

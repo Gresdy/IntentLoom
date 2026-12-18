@@ -470,3 +470,23 @@
 }
 .footer .composer .menu__trigger:hover { background: var(--bg-soft); }
 .footer .statusbar { border-top: 0; }
+
+.transcript .thinking {
+  padding: 0;
+  margin: 3px 0;
+}
+.transcript .thinking__header {
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-soft);
+}
+.transcript .thinking__header:disabled { cursor: default; opacity: 1; }
+.transcript .thinking__body {
+  margin: 8px 0 6px 14px;
+  padding: 2px 14px;
+  border-left: 2px solid var(--border);
+  font: inherit;
+  line-height: 1.7;
+  max-height: min(25vh, 220px);
+  overscroll-behavior: contain;
+}

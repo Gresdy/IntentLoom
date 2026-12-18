@@ -54,18 +54,14 @@ impl AgentAdapter for ClaudeAdapter {
         // and effort flags stay verbatim from the earlier
         // verification pass — those names did not change.
         //
-        // We deliberately do NOT pass `--include-partial-messages`
-        // because the front-end `parseStreamChunk` already
-        // handles the full-message-per-line shape; partial
-        // deltas would just add round-trip overhead. A future
-        // Phase can opt into deltas if the UI needs to paint
-        // text before the model finishes the block.
+        // Stream partial blocks so the UI can show progress before the final snapshot.
         let mut cmd = Command::new(self.binary());
         cmd.arg("-p")
             .arg(prompt)
             .arg("--output-format")
             .arg("stream-json")
             .arg("--verbose")
+            .arg("--include-partial-messages")
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         // `--permission-mode <default|plan|acceptEdits|dontAsk|bypassPermissions>`
@@ -149,7 +145,7 @@ mod tests {
             .collect();
         assert_eq!(
             args,
-            vec!["-p", "hello", "--output-format", "stream-json", "--verbose"]
+            vec!["-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         );
     }
 

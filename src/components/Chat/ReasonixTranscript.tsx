@@ -625,7 +625,9 @@ function AssistantMessageBody({
 
   const thinking = liveThinkingMeta?.status === "active";
   const runningTool = toolCalls.some(tool => tool.status === "in_progress" || tool.status === "pending");
-  const waiting = isLiveTurn && !thinking && !runningTool;
+  const initialThinking = isLiveTurn && !text && !toolCalls.length && !reasoning;
+  const waiting = isLiveTurn && !thinking && !runningTool && Boolean(text || toolCalls.length);
+  const mountedAt = useRef(Date.now());
 
   return (
     <div className="assistant-message-body">
@@ -636,11 +638,11 @@ function AssistantMessageBody({
       )}
 
       {/* 阶段1: 思考过程 - 显示在最前面 */}
-      {(thinking || reasoning) && (
+      {(initialThinking || thinking || reasoning) && (
         <ThinkingDisplay
           content={reasoning ?? ""}
-          status={liveThinkingMeta?.status ?? (reasoning ? "done" : "active")}
-          startTime={liveThinkingMeta?.startTime ?? createdAt ?? Date.now()}
+          status={initialThinking || thinking ? "active" : "done"}
+          startTime={liveThinkingMeta?.startTime ?? createdAt ?? mountedAt.current}
           duration={liveThinkingMeta?.duration}
         />
       )}
@@ -657,7 +659,7 @@ function AssistantMessageBody({
       {waiting && (
         <div className="turn-progress" role="status">
           <Loader2 size={13} className="spin" />
-          {text ? "正在生成回复" : toolCalls.length ? "正在整理工具结果" : "等待回复"}
+          {text ? "正在生成回复" : "正在整理工具结果"}
         </div>
       )}
     </div>

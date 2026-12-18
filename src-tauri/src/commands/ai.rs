@@ -677,7 +677,7 @@ mod tests {
         //   claude -p <prompt> --output-format stream-json --verbose
         // The old `--print-format-json --prompt` shape stopped
         // being accepted in recent CLI releases.
-        assert_eq!(args, vec!["-p", "hello", "--output-format", "stream-json", "--verbose"]);
+        assert_eq!(args, vec!["-p", "hello", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
     }
 
     // -- cwd propagation --
