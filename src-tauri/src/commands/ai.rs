@@ -105,27 +105,6 @@ fn kill_process(pid: u32) -> bool {
 }
 
 
-/// Re-emit `model` on the rebuilt Command so the per-CLI wire
-/// shape the adapter laid down survives the `resolve_binary`
-/// Command rewrite. Each adapter encodes model differently:
-///   - claude: ANTHROPIC_MODEL env var
-///   - codex / gemini / opencode: `-m <model>` flag
-/// `openclaw` / `hermes` own their own model config — this
-/// helper is a no-op for them.
-fn apply_model_to_command(cmd: &mut Command, cli: &str, model: Option<&str>) {
-    let Some(model) = model else { return };
-    if model.is_empty() { return; }
-    match cli {
-        "claude" | "claude-code" => {
-            cmd.env("ANTHROPIC_MODEL", model);
-        }
-        "codex" | "gemini" | "opencode" => {
-            cmd.arg("-m").arg(model);
-        }
-        _ => {} // openclaw / hermes — no flag yet
-    }
-}
-
 /// Build the [`Command`] used to invoke `cli` for streaming output.
 /// Every adapter owns its own flag layout (Claude uses
 /// `--print-format-json --prompt`, Gemini uses `-p --output-format
@@ -201,17 +180,17 @@ fn build_command(cli: &str, prompt: &str, opts: &StreamOptions) -> Result<Comman
     // correct choice for the streaming case anyway — the
     // reader task consumes stdout and the caller does not
     // need to write to stdin.
-    let mut cmd = Command::new(resolved);
+    let mut cmd = crate::agents::cli_command(&resolved);
+    // Adapter args already contain the model flag. Preserve env-based
+    // settings (e.g. ANTHROPIC_MODEL) without duplicating argv.
     cmd.args(args);
-    // Re-emit `opts.model` on the rebuilt Command — the adapter set
-    // `ANTHROPIC_MODEL` env or `-m <model>` flag on the original
-    // `adapter_cmd`, but `Command::new(resolved)` + `cmd.args(args)`
-    // does not copy envs or post-args flags across. We dispatch
-    // through the same adapter so the per-CLI wire shape stays
-    // in one place. The `resolve_binary` rewrite only fires on
-    // macOS `.app` PATH-mismatch; on a normal PATH lookup the
-    // adapter's command is returned unchanged so this is a no-op.
-    apply_model_to_command(&mut cmd, cli, opts.model.as_deref());
+    for (key, value) in adapter_cmd.as_std().get_envs() {
+        if let Some(value) = value {
+            cmd.env(key, value);
+        } else {
+            cmd.env_remove(key);
+        }
+    }
     // Apply the frontend's provider env vars (ANTHROPIC_BASE_URL,
     // ANTHROPIC_AUTH_TOKEN, OPENAI_BASE_URL, etc.) on the rebuilt
     // Command. The `Command::new(resolved)` + `cmd.args(args)` path
@@ -639,6 +618,21 @@ mod tests {
         // All five registered ids resolve to an adapter.
         for id in ["claude", "gemini", "codex", "opencode", "openclaw", "hermes"] {
             assert!(find_adapter(id).is_some(), "expected adapter for {id}");
+        }
+    }
+
+    #[test]
+    fn codex_launcher_gets_one_model_and_runtime_path() {
+        let mut opts = StreamOptions::default();
+        opts.model = Some("gpt-5".into());
+        let cmd = build_command("codex", "hello", &opts).unwrap();
+        let args: Vec<_> = cmd.as_std().get_args().collect();
+        assert_eq!(args.iter().filter(|arg| **arg == "-m").count(), 1);
+        #[cfg(target_os = "macos")]
+        {
+            let launcher = crate::agents::cli_command("/usr/local/bin/codex");
+            let path = launcher.as_std().get_envs().find(|(k, _)| *k == "PATH").unwrap().1.unwrap();
+            assert!(std::env::split_paths(path).any(|dir| dir == std::path::Path::new("/usr/local/bin")));
         }
     }
 

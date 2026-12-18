@@ -187,3 +187,8 @@ describe("friendlySendError", () => {
     expect(msg).toContain("network unreachable");
   });
 });
+
+it("distinguishes missing Node and missing models from a missing CLI", () => {
+  expect(friendlySendError("AI CLI exited with 127: env: node: No such file or directory", "codex")).toContain("Node.js");
+  expect(friendlySendError("AI CLI exited with 1: model not found", "codex")).toContain("model not found");
+});

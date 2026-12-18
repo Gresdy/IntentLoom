@@ -386,6 +386,32 @@ fn probe_version(bin: &str) -> Option<String> {
         .flatten()
 }
 
+/// Finder omits npm and Homebrew from PATH. Even an absolute launcher
+/// can require /usr/bin/env node. Extend only the child environment.
+pub(crate) fn cli_command(binary: &str) -> Command {
+    let cmd = Command::new(binary);
+    #[cfg(target_os = "macos")]
+    {
+        let mut cmd = cmd;
+        let mut dirs: Vec<_> = std::env::var_os("PATH")
+            .map(|p| std::env::split_paths(&p).collect())
+            .unwrap_or_default();
+        for dir in Path::new(binary).parent().map(Path::to_path_buf).into_iter()
+            .chain(user_local_bin_dirs())
+        {
+            if dir.is_absolute() && !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        if let Ok(path) = std::env::join_paths(dirs) {
+            cmd.env("PATH", path);
+        }
+        return cmd;
+    }
+    #[cfg(not(target_os = "macos"))]
+    cmd
+}
+
 /// Async core of [`probe_version`]. Lives in its own function so
 /// the caller can stay sync (and never touch the Tauri async
 /// runtime directly) and so the unit test can `await` it from
@@ -394,7 +420,7 @@ fn probe_version(bin: &str) -> Option<String> {
 async fn probe_version_async(bin: String) -> Option<String> {
     use std::time::Duration;
 
-    let child = Command::new(&bin)
+    let child = cli_command(&bin)
         .arg("--version")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -528,7 +554,7 @@ async fn run_health_probe(path: &str) -> Result<(), String> {
     use std::process::Stdio;
     use std::time::Duration;
 
-    let child = Command::new(path)
+    let child = cli_command(path)
         .arg("--version")
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

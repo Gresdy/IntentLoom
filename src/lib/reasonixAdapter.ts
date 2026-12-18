@@ -236,13 +236,16 @@ export function friendlySendError(raw: string, cli: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return `${cli} 调用失败`;
   const lower = trimmed.toLowerCase();
+  if (/env:.*\bnode\b.*(?:no such file|not found)/i.test(trimmed)) {
+    return `${cli} 启动失败：找不到 Node.js，请检查 Node.js 的安装位置和 PATH`;
+  }
   // OS-level "no such file" / "not found" — the CLI is not
   // on $PATH. We just caught this in the pre-flight check,
   // but it can still show up if the user removed the binary
   // between the cache read and the spawn.
   if (
     lower.includes("no such file") ||
-    lower.includes("not found") ||
+    lower === "not found" || lower.includes(`${cli.toLowerCase()}: not found`) ||
     lower.includes("enoent")
   ) {
     return `${cli} 不可用：未在 PATH 中找到，请先安装或检查 cli_path 配置`;
