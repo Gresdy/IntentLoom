@@ -384,3 +384,89 @@
   background: var(--border);
   border-radius: 6px;
 }
+
+/* Keep the conversation and its controls on the same reading column. */
+.conversation-switch {
+  padding-inline: max(16px, calc((100% - 960px) / 2));
+  padding-block: 9px;
+}
+.transcript .transcript__content,
+.footer .statusbar {
+  width: 100%;
+  max-width: 960px;
+  margin-inline: auto;
+  min-width: 0;
+}
+.transcript .transcript__content {
+  gap: 20px;
+  padding-top: 10px;
+}
+.transcript .user-message {
+  padding: 0;
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  align-items: center;
+}
+.transcript .message-text {
+  margin: 0;
+  gap: 0;
+  min-width: 0;
+}
+.transcript .message-text--user .message-text__content {
+  background: color-mix(in srgb, var(--accent) 9%, var(--bg-elev));
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--accent) 15%, var(--border));
+  padding: 10px 15px;
+  border-radius: 16px 16px 5px 16px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.transcript .message-text--assistant,
+.transcript .message-text--assistant .message-text__content {
+  max-width: 100%;
+  width: 100%;
+}
+.transcript .message-text--assistant .message-text__content {
+  border: 0;
+  background: transparent;
+  padding: 4px 0;
+  line-height: 1.75;
+}
+.transcript .transcript__time {
+  align-self: flex-start;
+  font-size: 11px;
+  opacity: 1;
+}
+.transcript .transcript__row:has(.user-message) .transcript__time {
+  align-self: flex-end;
+  margin-top: 0;
+}
+.transcript .message-text--user .message-text__actions {
+  margin-right: 52px;
+}
+.transcript .transcript__row:has(.message-text--user) .transcript__time {
+  position: absolute;
+  bottom: 4px;
+}
+.transcript .turn-progress {
+  align-self: flex-start;
+  background: var(--bg-soft);
+  border-radius: 12px;
+  padding: 7px 11px;
+}
+.footer .composer__prefs--left {
+  margin-left: auto;
+  justify-content: flex-end;
+}
+.footer .composer__send-group {
+  margin-left: 0;
+}
+.footer .composer__workspace-caption { display: none; }
+.footer .composer .menu__trigger {
+  background: transparent;
+  border-color: transparent;
+  border-radius: 9px;
+  min-height: 30px;
+}
+.footer .composer .menu__trigger:hover { background: var(--bg-soft); }
+.footer .statusbar { border-top: 0; }

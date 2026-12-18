@@ -299,6 +299,7 @@ function ItemRenderer({
     case "assistant":
       return (
         <AssistantMessageRow
+          agentId={item.agentId}
           id={item.id}
           text={item.text}
           streaming={item.streaming}
@@ -541,6 +542,7 @@ export function UserMessageRow({
  * AssistantMessageRow — AionUi-style assistant message rendering.
  */
 export function AssistantMessageRow({
+  agentId,
   id,
   text,
   streaming,
@@ -549,6 +551,7 @@ export function AssistantMessageRow({
   createdAt,
   onRegenerate,
 }: {
+  agentId?: string;
   id: string;
   text: string;
   streaming?: boolean;
@@ -561,6 +564,7 @@ export function AssistantMessageRow({
   return (
     <div className="assistant-message" data-message-id={id}>
       <AssistantMessageBody
+        agentId={agentId}
         id={id}
         text={text}
         streaming={streaming}
@@ -627,7 +631,7 @@ function AssistantMessageBody({
     <div className="assistant-message-body">
       {agentId && (
         <div className="assistant-message-body__agent">
-          <AgentBadge size="md" />
+          <AgentBadge agentId={agentId} size="md" />
         </div>
       )}
 
@@ -649,7 +653,7 @@ function AssistantMessageBody({
         />
       )}
 
-      {text && <MessageText id={msgId} content={text} createdAt={createdAt ?? Date.now()} />}
+      {text && <MessageText id={msgId} content={text} />}
       {waiting && (
         <div className="turn-progress" role="status">
           <Loader2 size={13} className="spin" />
